@@ -129,15 +129,15 @@
     <section id="empty-database" class="empty-database" hidden aria-labelledby="empty-heading">
       <div class="empty-orb" aria-hidden="true">✦</div>
       <p class="eyebrow">Nothing indexed yet</p>
-      <h2 id="empty-heading">No data yet — run ingest.py</h2>
-      <p>Import a Reddit data export to create the local search database, then come back here.</p>
-      <code>python3 ingest.py path/to/reddit-export.zip</code>
-      <button id="empty-retry" class="search-button" type="button">Try again</button>
+      <h2 id="empty-heading">Choose your Reddit export to get started</h2>
+      <p>Use the file picker above to select your Reddit export ZIP or chat history CSV, then click Import archive.</p>
+      <p>Your chats stay in this browser session. Nothing is uploaded, and no Python installation is needed. Import again after reloading the page.</p>
+      <button id="empty-retry" class="search-button" type="button">Refresh archive status</button>
     </section>
   </main>
 
   <footer class="site-footer">
-    <span>Local-only reader · no network requests beyond this machine</span>
+    <span>Browser-local reader · your chat archive is never uploaded</span>
     <span>Press <kbd>/</kbd> to search</span>
   </footer>
 

@@ -630,7 +630,9 @@ async function loadStats() {
     elements.statsLine.textContent = 'Stats unavailable';
     elements.emptyDatabase.hidden = false;
     setView('search');
-    showError('No data yet — run ingest.py, then retry.', loadApplicationData);
+    showError(typeof window.__localApi === 'function'
+      ? 'Could not read the browser archive. Choose your export above and click Import archive.'
+      : 'No data yet — run ingest.py, then retry.', loadApplicationData);
   }
 }
 
