@@ -1,0 +1,35 @@
+# Private archives, message data, databases, and exports — never publish
+*.zip
+*.zip:*
+*.tar
+*.gz
+*.7z
+*.db
+*.db-*
+*.db.*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.csv
+*.jsonl
+*Zone.Identifier
+data/
+exports/
+private/
+backups/
+*.log
+.env
+.env.*
+
+# Local dependencies and build tools (static source/CSS remain tracked)
+node_modules/
+web/tailwindcss
+web/tailwind.config.js
+
+# Python caches
+*.pyc
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
