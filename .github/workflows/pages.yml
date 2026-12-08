@@ -1,0 +1,35 @@
+---
+name: Build Pages artifact
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:static
+      # Deliberately copy an explicit allowlist, never upload the repository.
+      - run: |
+          rm -rf _pages
+          mkdir -p _pages
+          cp dist/index.html _pages/index.html
+          cp dist/style.css _pages/style.css
+          cp dist/static-main.js _pages/static-main.js
+          cp dist/local-worker.js _pages/local-worker.js
+          cp dist/sqlite3.wasm _pages/sqlite3.wasm
+          cp dist/fflate-LICENSE _pages/fflate-LICENSE
+          cp dist/sqlite-wasm-LICENSE.txt _pages/sqlite-wasm-LICENSE.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _pages
+          retention-days: 7

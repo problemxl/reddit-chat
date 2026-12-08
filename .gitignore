@@ -24,6 +24,9 @@ backups/
 
 # Local dependencies and build tools (static source/CSS remain tracked)
 node_modules/
+dist/
+binary/
+web/static-style.css
 web/tailwindcss
 web/tailwind.config.js
 

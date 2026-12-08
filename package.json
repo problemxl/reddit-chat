@@ -1,0 +1,26 @@
+{
+  "name": "reddit-chat",
+  "version": "1.0.0",
+  "description": "A private, local-first web app to search and browse your Reddit chat logs. The Reddit UI gives you no way to search chat history — this ingests your Reddit data export into SQLite with a full-text index and gives you an instant, filterable search UI. **100% local: no accounts, no cloud, no telemetry, no third-party requests at runtime.**",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "build:static": "node scripts/build-static.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:python": "python3 -m unittest discover -s tests"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
+    "fflate": "0.8.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright": "1.55.0"
+  }
+}

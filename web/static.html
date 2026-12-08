@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="A private, local-first search and reader for Reddit chat logs">
+  <title>Reddit Chat Search</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body class="min-h-screen bg-zinc-950 text-zinc-100 antialiased">
+  <header class="site-header">
+    <a class="brand" href="#/search" aria-label="Reddit Chat Search home">
+      <span class="brand-mark" aria-hidden="true">R</span>
+      <span>
+        <span class="brand-title">Reddit Chat Search</span>
+        <span class="brand-subtitle">Private, local, and read-only</span>
+      </span>
+    </a>
+    <p id="stats-line" class="stats-line" role="status" aria-live="polite">Loading stats…</p>
+  </header>
+
+  <div id="error-banner" class="error-banner" role="alert" hidden>
+    <span id="error-message"></span>
+    <span class="error-actions">
+      <button id="error-retry" class="text-button" type="button">Retry</button>
+      <button id="error-dismiss" class="icon-button" type="button" aria-label="Dismiss error">×</button>
+    </span>
+  </div>
+
+  <section class="import-panel" aria-label="Import chat archive">
+    <div class="import-copy">
+      <p class="eyebrow">Browser-local archive</p>
+      <h2>Open a Reddit chat export</h2>
+      <p>Files are parsed and indexed in this browser session. Nothing is uploaded or saved.</p>
+    </div>
+    <div class="import-controls">
+      <label class="secondary-button file-picker" for="archive-input">Choose ZIP or CSV</label>
+      <input id="archive-input" class="sr-only" type="file" accept=".zip,.csv" multiple>
+      <button id="import-archive" class="search-button" type="button" disabled>Import archive</button>
+      <button id="clear-archive" class="secondary-button" type="button">Clear archive</button>
+    </div>
+    <p id="import-selection" class="import-selection" aria-live="polite">No files selected.</p>
+    <progress id="import-progress" max="100" value="0" hidden></progress>
+    <p id="import-status" class="import-status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="search-sticky" aria-label="Search controls">
+    <div class="search-panel">
+      <form id="search-form" class="search-form" role="search">
+        <label class="sr-only" for="search-input">Search messages</label>
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input id="search-input" name="q" type="search" autocomplete="off" spellcheck="false"
+               placeholder="Search your chats…" aria-label="Search messages">
+        <button id="clear-search" class="clear-search" type="button" aria-label="Clear search">×</button>
+        <button class="search-button" type="submit">Search</button>
+      </form>
+      <details id="filters-details" class="filters-details" open>
+        <summary><span class="filter-summary-icon" aria-hidden="true">≡</span> Filters <span class="summary-hint">Narrow the current search</span></summary>
+        <div class="filters-row">
+          <label class="filter-control">
+            <span>Conversation</span>
+            <select id="conversation-filter" aria-label="Filter by conversation">
+              <option value="">All conversations</option>
+            </select>
+          </label>
+          <label class="filter-control">
+            <span>Sender</span>
+            <select id="username-filter" aria-label="Filter by sender">
+              <option value="">All senders</option>
+            </select>
+          </label>
+          <label class="filter-control date-control">
+            <span>From</span>
+            <input id="from-filter" type="date" aria-label="Filter from date">
+          </label>
+          <label class="filter-control date-control">
+            <span>To</span>
+            <input id="to-filter" type="date" aria-label="Filter to date">
+          </label>
+          <button id="clear-filters" class="secondary-button filter-clear" type="button">Reset filters</button>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <main id="app-main" class="app-main">
+    <section id="search-view" aria-labelledby="results-heading">
+      <div class="view-heading">
+        <div>
+          <p class="eyebrow">Message index</p>
+          <h2 id="results-heading">Search results</h2>
+        </div>
+        <p id="result-count" class="result-count" role="status" aria-live="polite"></p>
+      </div>
+      <div id="results-list" class="results-list" aria-live="polite"></div>
+      <button id="load-more" class="load-more secondary-button" type="button" hidden>Load more</button>
+    </section>
+
+    <section id="conversation-view" class="conversation-view" aria-labelledby="conversation-heading" hidden>
+      <div class="conversation-toolbar">
+        <button id="back-to-results" class="secondary-button" type="button">← Search results</button>
+        <div>
+          <p class="eyebrow">Conversation</p>
+          <h2 id="conversation-heading">Conversation</h2>
+          <p id="conversation-meta" class="conversation-meta"></p>
+        </div>
+      </div>
+      <div class="conversation-layout">
+        <aside class="conversation-sidebar" aria-label="Conversations">
+          <div class="sidebar-heading">
+            <h3>Chats</h3>
+            <span id="conversation-list-count" class="count-pill"></span>
+          </div>
+          <label class="sr-only" for="conversation-list-search">Filter conversations</label>
+          <input id="conversation-list-search" class="sidebar-search" type="search" placeholder="Filter conversations…" autocomplete="off">
+          <div id="conversation-list" class="conversation-list"></div>
+        </aside>
+        <section class="messages-pane" aria-label="Messages">
+          <div id="messages-scroll" class="messages-scroll" tabindex="0" role="log" aria-live="polite" aria-label="Conversation messages">
+            <p id="messages-status" class="messages-status">Loading messages…</p>
+            <div id="conversation-messages" class="conversation-messages"></div>
+            <p id="messages-end-status" class="messages-status"></p>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="empty-database" class="empty-database" hidden aria-labelledby="empty-heading">
+      <div class="empty-orb" aria-hidden="true">✦</div>
+      <p class="eyebrow">Nothing indexed yet</p>
+      <h2 id="empty-heading">No data yet — run ingest.py</h2>
+      <p>Import a Reddit data export to create the local search database, then come back here.</p>
+      <code>python3 ingest.py path/to/reddit-export.zip</code>
+      <button id="empty-retry" class="search-button" type="button">Try again</button>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>Local-only reader · no network requests beyond this machine</span>
+    <span>Press <kbd>/</kbd> to search</span>
+  </footer>
+
+  <script type="module" src="./static-main.js"></script>
+</body>
+</html>
