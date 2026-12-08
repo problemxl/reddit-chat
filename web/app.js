@@ -81,6 +81,7 @@ function hideError() {
 }
 
 async function api(path, params = {}) {
+  if (typeof window.__localApi === 'function') return window.__localApi(path, params);
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== '') query.set(key, String(value));
@@ -637,7 +638,15 @@ async function loadApplicationData() {
   hideError();
   try {
     await Promise.all([loadStats(), loadConversations()]);
-    if (!elements.emptyDatabase.hidden) return;
+    if (!elements.emptyDatabase.hidden) {
+      setView('search');
+      state.query = '';
+      state.currentConversationId = null;
+      state.messages = [];
+      elements.searchInput.value = '';
+      renderNoResults();
+      return;
+    }
     await routeFromHash();
   } catch (error) {
     elements.emptyDatabase.hidden = false;
@@ -743,6 +752,8 @@ function navigateResults(direction) {
 async function init() {
   cacheElements();
   bindEvents();
+  window.reloadChatApplication = loadApplicationData;
+  window.addEventListener('local-data-changed', () => loadApplicationData());
   await loadApplicationData();
 }
 

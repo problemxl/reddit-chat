@@ -72,10 +72,44 @@ channel, subreddit, conversation type. Old-style private messages
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests   # test suite
+python3 -m unittest discover -s tests   # Python suite (51 synthetic tests)
 ruff check ingest.py serve.py scripts/ tests/
+npm test                              # browser-independent JS tests
+npm run build:static                  # writes the ignored dist/ artifact
 node --check web/app.js
 ```
+
+## Static browser-only version
+
+`web/static.html` is the importable entry point for GitHub Pages. The existing
+`web/index.html` remains the Python-backed entry point; do not replace it when
+running `serve.py`. Build the Pages artifact with:
+
+```bash
+npm ci
+npm run build:static
+python3 -m http.server 8971 --directory dist
+# open http://127.0.0.1:8971/
+```
+
+The static build bundles the official `@sqlite.org/sqlite-wasm` **3.54.1-build1**
+(Apache-2.0) and `fflate` **0.8.4** (MIT), plus the SQLite WASM license text.
+SQLite runs in a dedicated Web Worker using an in-memory database and FTS5;
+OPFS, shared-memory headers, persistence, and the network are intentionally not
+used. ZIP/CSV parsing and all SQL work happen in that worker. Only
+`chat_history.csv` / numbered parts and the `account name` field from
+`statistics.csv` are read. The importer enforces archive, decompressed member,
+member-count, field, and row limits.
+
+The browser version has session-only privacy: imported messages disappear when
+the page is cleared or the **Clear archive** button is used. Files never leave
+the browser, no archive upload or external image/request is performed, and
+message text is inserted with text-only DOM APIs. A GitHub Pages deployment
+cannot run Python; use the static build for Pages and `serve.py` for the local
+SQLite-backed app. `.github/workflows/pages.yml` is `workflow_dispatch` only
+and uploads `dist/` using an explicit generated-artifact directory, but Pages
+publishing is not enabled by this repository.
+
 
 ## Privacy & security
 
