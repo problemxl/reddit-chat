@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="description" content="A private, local-first search and reader for Reddit chat logs">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://matrix.redditspace.com; connect-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none';">
   <title>Reddit Chat Search</title>
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -120,7 +121,7 @@
   </main>
 
   <footer class="site-footer">
-    <span>Local-only reader · no network requests beyond this machine</span>
+    <span>Local-only reader · optional Reddit image loads are click-to-load</span>
     <span>Press <kbd>/</kbd> to search</span>
   </footer>
 

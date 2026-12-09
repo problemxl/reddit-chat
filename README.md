@@ -3,8 +3,9 @@
 A private, local-first web app to search and browse your Reddit chat logs.
 The Reddit UI gives you no way to search chat history — this ingests your
 Reddit data export into SQLite with a full-text index and gives you an
-instant, filterable search UI. **100% local: no accounts, no cloud, no
-telemetry, no third-party requests at runtime.**
+instant, filterable search UI. **100% local by default: no accounts, no cloud,
+no telemetry, and no third-party requests until you explicitly load an image
+preview.**
 
 ## Quick start
 
@@ -103,18 +104,22 @@ member-count, field, and row limits.
 
 The browser version has session-only privacy: imported messages disappear when
 the page is cleared or the **Clear archive** button is used. Files never leave
-the browser, no archive upload or external image/request is performed, and
-message text is inserted with text-only DOM APIs. A GitHub Pages deployment
-cannot run Python; use the static build for Pages and `serve.py` for the local
-SQLite-backed app. `.github/workflows/pages.yml` is `workflow_dispatch` only
-and uploads `dist/` using an explicit generated-artifact directory, but Pages
-publishing is not enabled by this repository.
+the browser, and message text is inserted with text-only DOM APIs. By default,
+image previews make no network request. If you explicitly click a preview, the
+browser contacts Reddit's allowlisted Matrix media host to load that image; the
+original link remains available if the media is expired or requires login. The
+static app cannot bypass Reddit authentication or recover unavailable media. A
+GitHub Pages deployment cannot run Python; use the static build for Pages and
+`serve.py` for the local SQLite-backed app. `.github/workflows/pages.yml` is
+`workflow_dispatch` only and uploads `dist/` using an explicit generated-artifact
+directory, but Pages publishing is not enabled by this repository.
 
 
 ## Privacy & security
 
-- Server binds to `127.0.0.1` only; nothing leaves your machine.
+- Server binds to `127.0.0.1` only; normal app activity stays on your machine.
 - DB is opened read-only by the server.
 - All message content is rendered via text-only DOM APIs (no innerHTML);
   untrusted message bodies from other Redditors can't execute in the page.
 - `chat.db`, export ZIPs, and `data/` are gitignored.
+- Explicitly loading an image preview is the sole external-media privacy exception: it contacts `matrix.redditspace.com` directly, without a proxy or authentication bypass. No previews are bulk-loaded.

@@ -1,3 +1,5 @@
+import { extractAllowlistedMediaUrls } from './media-previews.js';
+
 const API_BASE = '/api';
 const SEARCH_PAGE_SIZE = 50;
 const MESSAGE_PAGE_SIZE = 100;
@@ -229,6 +231,76 @@ function renderSnippet(container, snippet, query) {
   if (!source && query) container.textContent = 'Matching message';
 }
 
+function stopCardNavigation(event) {
+  event.stopPropagation();
+}
+
+function makeMediaPreviewControls(text) {
+  const urls = extractAllowlistedMediaUrls(text);
+  if (!urls.length) return null;
+  const previews = document.createElement('div');
+  previews.className = 'media-previews';
+  previews.setAttribute('aria-label', 'Optional Reddit image previews');
+  for (const [index, url] of urls.entries()) {
+    const preview = document.createElement('div');
+    preview.className = 'media-preview';
+    const disclosure = createTextElement(
+      'span',
+      'Loads from Reddit only when requested.',
+      'media-preview-disclosure',
+    );
+    const loadButton = document.createElement('button');
+    loadButton.type = 'button';
+    loadButton.className = 'media-preview-load secondary-button';
+    loadButton.textContent = `Load image from Reddit${urls.length > 1 ? ` (${index + 1})` : ''}`;
+    loadButton.addEventListener('click', stopCardNavigation);
+    const originalLink = document.createElement('a');
+    originalLink.className = 'media-preview-link';
+    originalLink.href = url;
+    originalLink.target = '_blank';
+    originalLink.rel = 'noopener noreferrer';
+    originalLink.referrerPolicy = 'no-referrer';
+    originalLink.setAttribute('referrerpolicy', 'no-referrer');
+    originalLink.textContent = 'Open original media link';
+    originalLink.addEventListener('click', stopCardNavigation);
+    const status = document.createElement('span');
+    status.className = 'media-preview-status';
+    status.setAttribute('role', 'status');
+    const image = document.createElement('img');
+    image.className = 'media-preview-image';
+    image.alt = 'Reddit media preview';
+    image.loading = 'lazy';
+    image.referrerPolicy = 'no-referrer';
+    image.setAttribute('referrerpolicy', 'no-referrer');
+    image.decoding = 'async';
+    image.addEventListener('click', stopCardNavigation);
+    image.hidden = true;
+    image.addEventListener('load', () => {
+      image.hidden = false;
+      loadButton.hidden = true;
+      status.textContent = '';
+    });
+    image.addEventListener('error', () => {
+      image.hidden = true;
+      loadButton.hidden = false;
+      loadButton.disabled = false;
+      loadButton.textContent = 'Retry loading image from Reddit';
+      status.textContent = 'Image unavailable. The original link is still available.';
+    });
+    loadButton.addEventListener('click', () => {
+      loadButton.disabled = true;
+      loadButton.textContent = 'Loading image from Reddit…';
+      status.textContent = '';
+      image.hidden = false;
+      image.removeAttribute('src');
+      image.src = url;
+    });
+    preview.append(disclosure, loadButton, originalLink, status, image);
+    previews.appendChild(preview);
+  }
+  return previews;
+}
+
 function makeResultCard(result) {
   const article = document.createElement('article');
   article.className = 'result-card';
@@ -244,6 +316,7 @@ function makeResultCard(result) {
   const snippet = document.createElement('p');
   snippet.className = 'result-snippet';
   renderSnippet(snippet, result.snippet || result.message, state.query);
+  const mediaPreviews = makeMediaPreviewControls(result.message || result.snippet);
   const footer = document.createElement('div');
   footer.className = 'result-footer';
   const conversationButton = document.createElement('button');
@@ -257,9 +330,12 @@ function makeResultCard(result) {
   });
   if (result.subreddit) footer.appendChild(createTextElement('span', `r/${result.subreddit}`, 'subreddit'));
   footer.appendChild(conversationButton);
-  article.append(top, snippet, footer);
+  article.append(top, snippet);
+  if (mediaPreviews) article.appendChild(mediaPreviews);
+  article.appendChild(footer);
   article.addEventListener('click', () => openConversation(result.conversation_id, state.query, result.message_id));
   article.addEventListener('keydown', (event) => {
+    if (event.target instanceof Element && event.target.closest('.media-previews')) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       openConversation(result.conversation_id, state.query, result.message_id);
@@ -416,6 +492,8 @@ function makeMessageBubble(message) {
   body.className = 'message-body';
   body.appendChild(renderHighlight(message.message, state.conversationQuery));
   bubble.append(header, body);
+  const mediaPreviews = makeMediaPreviewControls(message.message);
+  if (mediaPreviews) bubble.appendChild(mediaPreviews);
   if (message.subreddit) bubble.appendChild(createTextElement('span', `r/${message.subreddit}`, 'message-subreddit'));
   article.appendChild(bubble);
   return article;

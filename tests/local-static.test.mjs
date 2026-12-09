@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { zipSync } from 'fflate';
 import {
   parseCsvText,
@@ -72,6 +74,15 @@ test('makes safe snippets and highlight terms without HTML interpretation', () =
   const snippet = fallbackSnippet('<script>fixture</script> topic-one', 'topic-*');
   assert.match(snippet, /\[match\]topic-one\[\/match\]/);
   assert.deepEqual(extractSearchTerms('"exact phrase" -ignored tool*'), ['exact phrase', 'tool']);
+});
+
+test('static entry points allow only the intended image host in CSP', async () => {
+  for (const file of ['web/index.html', 'web/static.html']) {
+    const html = await readFile(join(process.cwd(), file), 'utf8');
+    assert.match(html, /img-src 'self' https:\/\/matrix\.redditspace\.com/);
+    assert.doesNotMatch(html, /img-src[^>]*\shttps:\s/s, 'CSP must not use a broad HTTPS image source');
+    assert.match(html, /connect-src 'self'/);
+  }
 });
 
 // Keep this assertion close to the parser tests so changing a limit remains an

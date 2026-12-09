@@ -189,6 +189,17 @@ mark { border-radius: 3px; background: rgba(249, 115, 22, .28); color: #fed7aa; 
 .message-body { color: #e4e4e7; font-size: .86rem; line-height: 1.57; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-subreddit { display: block; margin-top: 7px; color: var(--subtle); font-size: .67rem; }
 .message-match { background: rgba(249, 115, 22, .35); color: #ffedd5; }
+.media-previews { display: grid; gap: 8px; margin-top: 9px; }
+.media-preview { display: grid; gap: 5px; justify-items: start; }
+.media-preview-disclosure, .media-preview-status, .media-preview-link {
+  color: var(--subtle); font-size: .68rem; line-height: 1.4;
+}
+.media-preview-load { padding: 6px 9px; font-size: .7rem; }
+.media-preview-link { color: var(--orange-bright); overflow-wrap: anywhere; }
+.media-preview-image {
+  max-width: min(100%, 420px); max-height: 360px; width: auto; height: auto;
+  border: 1px solid var(--line); border-radius: 8px; object-fit: contain;
+}
 .flash-message .message-bubble { animation: message-flash 1.8s ease-out; }
 @keyframes message-flash { 0%, 35% { border-color: var(--orange); box-shadow: 0 0 0 5px rgba(249,115,22,.14); } 100% { border-color: var(--line); box-shadow: none; } }
 
