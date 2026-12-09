@@ -19,6 +19,12 @@ exports/
 private/
 backups/
 *.log
+# Optional local model/benchmark outputs; never commit weights or private text
+*.onnx
+*.safetensors
+*.bin
+benchmark-semantic*.json
+model-weights/
 .env
 .env.*
 

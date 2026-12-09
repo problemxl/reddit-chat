@@ -1,6 +1,10 @@
-import { importFiles, clearLocalData, localApi } from './local-api.js';
+import {
+  importFiles, clearLocalData, clearSemanticData, localApi, semanticSnapshot, semanticLoad, semanticIndex, semanticQuery, cancelSemantic,
+} from './local-api.js';
 
 window.__localApi = (path, params) => localApi(path, params);
+window.__semanticQuery = semanticQuery;
+window.__reciprocalRankFusion = (await import('./semantic-search.js')).reciprocalRankFusion;
 await import('./app.js');
 
 const input = document.getElementById('archive-input');
@@ -9,7 +13,14 @@ const clearButton = document.getElementById('clear-archive');
 const selection = document.getElementById('import-selection');
 const progress = document.getElementById('import-progress');
 const status = document.getElementById('import-status');
+const enableMeaning = document.getElementById('enable-meaning');
+const cancelMeaning = document.getElementById('cancel-meaning');
+const meaningProgress = document.getElementById('meaning-progress');
+const meaningStatus = document.getElementById('meaning-status');
+const searchMode = document.getElementById('search-mode');
 let selectedFiles = [];
+let meaningGeneration = 0;
+let meaningBusy = false;
 
 function describeFiles(files) {
   if (!files.length) return 'No files selected.';
@@ -44,10 +55,17 @@ importButton.addEventListener('click', async () => {
     });
     progress.value = 100;
     const timings = stats.timings || {};
-    status.textContent = `Imported ${new Intl.NumberFormat().format(stats.messages)} messages in memory · read ${Math.round(timings.read_ms ?? readMs)} ms · parse ${Math.round(timings.parse_ms ?? 0)} ms · index ${Math.round(timings.index_ms ?? 0)} ms.`;
     selectedFiles = [];
     input.value = '';
     selection.textContent = 'No files selected.';
+    await clearSemanticData();
+    meaningGeneration += 1;
+    meaningBusy = false;
+    searchMode.value = 'keywords';
+    searchMode.options[1].disabled = true;
+    searchMode.options[2].disabled = true;
+    meaningStatus.textContent = 'Meaning index is not built for this replacement archive.';
+    status.textContent = `Imported ${new Intl.NumberFormat().format(stats.messages)} messages in memory · read ${Math.round(timings.read_ms ?? readMs)} ms · parse ${Math.round(timings.parse_ms ?? 0)} ms · index ${Math.round(timings.index_ms ?? 0)} ms.`;
     window.dispatchEvent(new Event('local-data-changed'));
   } catch (error) {
     status.textContent = `Import failed: ${error.message}`;
@@ -69,6 +87,12 @@ clearButton.addEventListener('click', async () => {
     input.value = '';
     selection.textContent = 'No files selected.';
     window.location.hash = '';
+    meaningGeneration += 1;
+    meaningBusy = false;
+    searchMode.value = 'keywords';
+    searchMode.options[1].disabled = true;
+    searchMode.options[2].disabled = true;
+    meaningStatus.textContent = '';
     window.dispatchEvent(new Event('local-data-changed'));
     if (!stats) status.textContent = 'Archive cleared from this browser session.';
   } catch (error) {
@@ -77,3 +101,56 @@ clearButton.addEventListener('click', async () => {
     clearButton.disabled = false;
   }
 });
+
+enableMeaning.addEventListener('click', async () => {
+  if (meaningBusy) return;
+  const generation = ++meaningGeneration;
+  meaningBusy = true;
+  enableMeaning.disabled = true;
+  cancelMeaning.hidden = false;
+  meaningProgress.hidden = false;
+  meaningProgress.value = 0;
+  meaningStatus.textContent = 'Starting local model…';
+  try {
+    await semanticLoad((stage, value, detail) => {
+      if (generation !== meaningGeneration) return;
+      meaningProgress.value = Math.round(value || 0);
+      meaningStatus.textContent = detail || (stage === 'model' ? 'Downloading model files…' : 'Preparing meaning search…');
+    });
+    if (generation !== meaningGeneration) return;
+    const snapshot = await semanticSnapshot();
+    await semanticIndex(snapshot, (_, value, detail) => {
+      if (generation !== meaningGeneration) return;
+      meaningProgress.value = Math.round(value || 0);
+      meaningStatus.textContent = detail || 'Building a session-only meaning index…';
+    });
+    if (generation !== meaningGeneration) return;
+    searchMode.options[1].disabled = false;
+    searchMode.options[2].disabled = false;
+    searchMode.value = 'meaning';
+    meaningProgress.value = 100;
+    meaningStatus.textContent = 'Meaning index ready. Messages and vectors remain in this session.';
+    window.dispatchEvent(new Event('search-mode-changed'));
+  } catch (error) {
+    if (generation === meaningGeneration) meaningStatus.textContent = `Meaning search unavailable: ${error.message}. Keywords remain available.`;
+  } finally {
+    if (generation === meaningGeneration) {
+      meaningBusy = false;
+      enableMeaning.disabled = false;
+      cancelMeaning.hidden = true;
+      window.setTimeout(() => { if (!meaningBusy) meaningProgress.hidden = true; }, 1000);
+    }
+  }
+});
+
+cancelMeaning.addEventListener('click', () => {
+  cancelSemantic();
+  meaningGeneration += 1;
+  meaningBusy = false;
+  meaningStatus.textContent = 'Meaning setup canceled. Keywords remain available.';
+  enableMeaning.disabled = false;
+  cancelMeaning.hidden = true;
+  meaningProgress.hidden = true;
+});
+
+searchMode.addEventListener('change', () => window.dispatchEvent(new Event('search-mode-changed')));

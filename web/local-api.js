@@ -1,29 +1,33 @@
 let worker;
+let semanticWorker;
 let nextRequestId = 1;
 const pending = new Map();
+const semanticPending = new Map();
+
+function handleMessage(message, requests, onWorkerError) {
+  if (message.type === 'ready') {
+    if (!message.fts5) {
+      for (const request of requests.values()) request.reject(new Error('This browser does not provide SQLite FTS5'));
+      requests.clear();
+    }
+    return;
+  }
+  const request = requests.get(message.id);
+  if (!request) return;
+  if (message.type === 'progress') {
+    request.onProgress?.(message.stage, message.progress, message.detail);
+    return;
+  }
+  requests.delete(message.id);
+  if (message.ok) request.resolve(message.data);
+  else request.reject(new Error(message.error || 'Local operation failed'));
+  onWorkerError?.(message);
+}
 
 function getWorker() {
   if (worker) return worker;
   worker = new Worker('./local-worker.js', { type: 'module' });
-  worker.addEventListener('message', (event) => {
-    const message = event.data || {};
-    if (message.type === 'ready') {
-      if (!message.fts5) {
-        for (const request of pending.values()) request.reject(new Error('This browser does not provide SQLite FTS5'));
-        pending.clear();
-      }
-      return;
-    }
-    const request = pending.get(message.id);
-    if (!request) return;
-    if (message.type === 'progress') {
-      request.onProgress?.(message.stage, message.progress);
-      return;
-    }
-    pending.delete(message.id);
-    if (message.ok) request.resolve(message.data);
-    else request.reject(new Error(message.error || 'Local database operation failed'));
-  });
+  worker.addEventListener('message', (event) => handleMessage(event.data || {}, pending));
   worker.addEventListener('error', (event) => {
     const error = new Error(event.message || 'Local database worker stopped');
     for (const request of pending.values()) request.reject(error);
@@ -33,17 +37,38 @@ function getWorker() {
   return worker;
 }
 
-function request(type, payload = {}, transfer = [], onProgress = null) {
+function getSemanticWorker() {
+  if (semanticWorker) return semanticWorker;
+  semanticWorker = new Worker('./semantic-worker.js', { type: 'module' });
+  semanticWorker.addEventListener('message', (event) => handleMessage(event.data || {}, semanticPending));
+  semanticWorker.addEventListener('error', (event) => {
+    const error = new Error(event.message || 'Meaning-search worker stopped');
+    for (const request of semanticPending.values()) request.reject(error);
+    semanticPending.clear();
+    semanticWorker = undefined;
+  });
+  return semanticWorker;
+}
+
+function requestWith(workerGetter, requests, type, payload = {}, transfer = [], onProgress = null) {
   return new Promise((resolve, reject) => {
     const id = nextRequestId++;
-    pending.set(id, { resolve, reject, onProgress });
+    requests.set(id, { resolve, reject, onProgress });
     try {
-      getWorker().postMessage({ id, type, ...payload }, transfer);
+      workerGetter().postMessage({ id, type, ...payload }, transfer);
     } catch (error) {
-      pending.delete(id);
+      requests.delete(id);
       reject(error);
     }
   });
+}
+
+function request(type, payload = {}, transfer = [], onProgress = null) {
+  return requestWith(getWorker, pending, type, payload, transfer, onProgress);
+}
+
+function semanticRequest(type, payload = {}, onProgress = null) {
+  return requestWith(getSemanticWorker, semanticPending, type, payload, [], onProgress);
 }
 
 export function localApi(path, params = {}) {
@@ -56,10 +81,6 @@ export async function importFiles(files, readMs = 0, onProgress = null) {
   const payloadFiles = [];
   for (const file of files) {
     const bytes = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(file.bytes);
-    // File.arrayBuffer() gives a full, transferable buffer. Only copy views
-    // that do not cover their entire backing buffer; this avoids a redundant
-    // copy for the normal picker path while keeping subarray callers safe.
-    // The full-buffer path intentionally transfers ownership to the worker.
     const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
       ? bytes.buffer
       : bytes.slice().buffer;
@@ -70,5 +91,34 @@ export async function importFiles(files, readMs = 0, onProgress = null) {
 }
 
 export function clearLocalData() {
-  return request('clear');
+  const semanticClear = semanticWorker ? semanticRequest('clear') : Promise.resolve(null);
+  return Promise.all([
+    request('clear'),
+    semanticClear,
+  ]).then(([stats]) => stats);
+}
+
+export function clearSemanticData() {
+  return semanticWorker ? semanticRequest('clear') : Promise.resolve(null);
+}
+
+export function semanticSnapshot() {
+  return request('semanticSnapshot');
+}
+
+export function semanticLoad(onProgress = null) {
+  return semanticRequest('load', {}, onProgress);
+}
+
+export function semanticIndex(messages, onProgress = null) {
+  return semanticRequest('index', { messages }, onProgress);
+}
+
+export function semanticQuery(query, filters, options = {}, onProgress = null) {
+  return semanticRequest('query', { query, filters, options }, onProgress);
+}
+
+export function cancelSemantic(requestId = 0) {
+  // Clearing the semantic worker's generation is the reliable v1 cancellation.
+  semanticWorker?.postMessage({ id: requestId, type: 'cancel' });
 }

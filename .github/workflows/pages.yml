@@ -32,6 +32,10 @@ jobs:
           cp dist/style.css _pages/style.css
           cp dist/static-main.js _pages/static-main.js
           cp dist/local-worker.js _pages/local-worker.js
+          cp dist/semantic-worker.js _pages/semantic-worker.js
+          cp -r dist/transformers _pages/transformers
+          cp dist/transformers-LICENSE.txt _pages/transformers-LICENSE.txt
+          cp dist/onnxruntime-web-LICENSE.txt _pages/onnxruntime-web-LICENSE.txt
           cp dist/sqlite3.wasm _pages/sqlite3.wasm
           cp dist/fflate-LICENSE _pages/fflate-LICENSE
           cp dist/sqlite-wasm-LICENSE.txt _pages/sqlite-wasm-LICENSE.txt

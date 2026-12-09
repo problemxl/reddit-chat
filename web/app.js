@@ -14,6 +14,8 @@ const state = {
   matchCount: 0,
   queryTimeMs: 0,
   resultOffset: 0,
+  searchMode: 'keywords',
+  semanticQueryToken: 0,
   hasMoreResults: false,
   conversations: [],
   participants: [],
@@ -48,7 +50,7 @@ function byId(id) {
 function cacheElements() {
   for (const id of [
     'stats-line', 'error-banner', 'error-message', 'error-retry', 'error-dismiss',
-    'search-form', 'search-input', 'clear-search', 'conversation-filter',
+    'search-form', 'search-input', 'clear-search', 'search-mode', 'conversation-filter',
     'username-filter', 'from-filter', 'to-filter', 'clear-filters', 'search-view',
     'results-heading', 'result-count', 'results-list', 'load-more', 'conversation-view',
     'back-to-results', 'conversation-heading', 'conversation-meta',
@@ -198,15 +200,45 @@ function updateConversationHash(conversationId, query = '', focus = '') {
   if (window.location.hash !== hash) window.history.pushState(null, '', hash);
 }
 
-function searchParams(offset = 0) {
+function searchParams(offset = 0, limit = SEARCH_PAGE_SIZE) {
   return {
     q: state.query,
     conversation: state.filters.conversation,
     username: state.filters.username,
     from: state.filters.from,
     to: state.filters.to,
-    limit: SEARCH_PAGE_SIZE,
+    limit,
     offset,
+  };
+}
+
+async function runKeywordSearchAll() {
+  const results = [];
+  let offset = 0;
+  let matchCount = 0;
+  while (true) {
+    const page = await api('/search', searchParams(offset, 200));
+    results.push(...(page.results || []));
+    matchCount = Number(page.match_count) || results.length;
+    if (!page.results?.length || results.length >= matchCount) break;
+    offset += page.results.length;
+  }
+  return { results, match_count: matchCount, query_time_ms: 0 };
+}
+
+async function runSemanticSearch() {
+  const token = ++state.semanticQueryToken;
+  const started = performance.now();
+  if (typeof window.__semanticQuery !== 'function') throw new Error('Meaning search is available only in the browser-local app');
+  const semantic = await window.__semanticQuery(state.query, state.filters, { limit: 100000, offset: 0 });
+  if (token !== state.semanticQueryToken) return null;
+  return { ...semantic, query_time_ms: Math.round(performance.now() - started) };
+}
+
+function pageResults(data, offset) {
+  return {
+    ...data,
+    results: data.results.slice(offset, offset + SEARCH_PAGE_SIZE),
   };
 }
 
@@ -361,7 +393,26 @@ async function runSearch({ append = false, updateHash = true } = {}) {
   const requestToken = ++state.searchRequestToken;
   try {
     const offset = append ? state.resultOffset : 0;
-    const data = await api('/search', searchParams(offset));
+    const keywordData = state.searchMode === 'both'
+      ? await runKeywordSearchAll()
+      : await api('/search', searchParams(offset));
+    let data = keywordData;
+    if (state.searchMode === 'meaning' || state.searchMode === 'both') {
+      const semanticData = await runSemanticSearch();
+      if (semanticData) {
+        let semanticResults = semanticData.results;
+        // In Both mode, preserve FTS phrase/prefix/exclusion semantics rather
+        // than allowing a semantic-only result to bypass a lexical operator.
+        if (state.searchMode === 'both' && /(?:["*]|(?:^|\s)-\S)/u.test(state.query)) {
+          const keywordIds = new Set(keywordData.results.map((result) => String(result.message_id)));
+          semanticResults = semanticResults.filter((result) => keywordIds.has(String(result.message_id)));
+        }
+        data = state.searchMode === 'meaning'
+          ? pageResults(semanticData, offset)
+          : pageResults(window.__reciprocalRankFusion(keywordData.results, semanticResults, { limit: SEARCH_PAGE_SIZE, offset: 0 }), offset);
+        data.query_time_ms = Number(keywordData.query_time_ms || 0) + Number(semanticData.query_time_ms || 0);
+      }
+    }
     if (requestToken !== state.searchRequestToken) return;
     const incoming = Array.isArray(data.results) ? data.results : [];
     const previousResultCount = state.results.length;
@@ -769,6 +820,17 @@ function bindEvents() {
     state.query = '';
     runSearch();
     elements.searchInput.focus();
+  });
+  elements.searchMode?.addEventListener('change', () => {
+    state.searchMode = elements.searchMode.value || 'keywords';
+    runSearch();
+  });
+  window.addEventListener('search-mode-changed', () => {
+    if (elements.searchMode) state.searchMode = elements.searchMode.value || 'keywords';
+    if (elements.searchMode && !elements.searchMode.options[1].disabled) {
+      state.semanticReady = true;
+    }
+    runSearch();
   });
   const filterChanged = () => {
     state.filters = {

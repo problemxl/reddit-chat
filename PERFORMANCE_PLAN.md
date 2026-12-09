@@ -82,3 +82,21 @@ ZIP decompression, SQLite indexing, and DOM readiness still vary significantly b
 browser/device; first-load WASM initialization is reported separately in worker
 stats but is not part of the raw file-read target; and the benchmark fixture is
 neutral synthetic data only.
+
+## Optional semantic benchmark (synthetic, 2026-12-09)
+
+Run `npm run benchmark:semantic` only when network/model weights are available;
+it is not part of the default test suite. This uses two neutral synthetic
+passages in Chromium with `Xenova/all-MiniLM-L6-v2`, revision
+`751bff37182d3f1213fa05d7196b954e230abad9`, q8 ONNX weights, Apache-2.0. The
+reviewed q8 weight file is 22,972,370 bytes (~23 MB), plus tokenizer/config
+files. On the reference Chromium run, import was 59 ms, model load plus
+session-only indexing was 2,836 ms, and a query was 36 ms. These are one small
+fixture run, not universal browser/device promises. The harness captured model
+requests and confirmed no request body contained fixture text; model requests
+were only public Hugging Face files and the observed public object-storage
+redirect. It does not claim that this small fixture proves universal semantic
+relevance. Mixedbread's `mxbai-embed-xsmall-v1` was researched but is not used:
+its card does not explicitly document Transformers.js support, and its tokenizer
+configuration has a 512-token model-max-length despite a larger model config;
+MiniLM is the stable supported choice for this feature.

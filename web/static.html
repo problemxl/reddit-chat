@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="description" content="A private, local-first search and reader for Reddit chat logs">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://matrix.redditspace.com; connect-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://matrix.redditspace.com; connect-src 'self' https://huggingface.co https://us.aws.cdn.hf.co https://cdn-lfs.hf.co; script-src 'self'; style-src 'self'; worker-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none';">
   <title>Reddit Chat Search</title>
   <link rel="stylesheet" href="./style.css">
 </head>
@@ -44,6 +44,15 @@
     <p id="import-selection" class="import-selection" aria-live="polite">No files selected.</p>
     <progress id="import-progress" max="100" value="0" hidden></progress>
     <p id="import-status" class="import-status" role="status" aria-live="polite"></p>
+    <div class="meaning-controls" aria-label="Optional meaning search">
+      <p class="eyebrow">Optional meaning search</p>
+      <p>Keywords stay instant and local. Meaning search downloads about 23 MB of Apache-2.0 MiniLM weights from the pinned public Hugging Face model, then processes all text in this browser. The model may remain in this browser's model cache; your archive and vectors are session-only and are never uploaded.</p>
+      <p class="meaning-syntax-note">Meaning and Both treat the query as ordinary text. Exact phrases, <code>*</code> prefixes, and <code>-</code> exclusions are applied only by Keywords.</p>
+      <button id="enable-meaning" class="secondary-button" type="button">Enable meaning search</button>
+      <button id="cancel-meaning" class="secondary-button" type="button" hidden>Cancel meaning setup</button>
+      <progress id="meaning-progress" max="100" value="0" hidden></progress>
+      <p id="meaning-status" class="import-status" role="status" aria-live="polite"></p>
+    </div>
   </section>
 
   <section class="search-sticky" aria-label="Search controls">
@@ -59,6 +68,14 @@
       <details id="filters-details" class="filters-details" open>
         <summary><span class="filter-summary-icon" aria-hidden="true">≡</span> Filters <span class="summary-hint">Narrow the current search</span></summary>
         <div class="filters-row">
+          <label class="filter-control search-mode-control">
+            <span>Search mode</span>
+            <select id="search-mode" aria-label="Search mode">
+              <option value="keywords">Keywords</option>
+              <option value="meaning" disabled>Meaning (enable first)</option>
+              <option value="both" disabled>Both (enable first)</option>
+            </select>
+          </label>
           <label class="filter-control">
             <span>Conversation</span>
             <select id="conversation-filter" aria-label="Filter by conversation">

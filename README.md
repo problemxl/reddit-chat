@@ -113,8 +113,28 @@ the browser, and message text is inserted with text-only DOM APIs. By default,
 image previews make no network request. If you explicitly click a preview, the
 browser contacts Reddit's allowlisted Matrix media host to load that image; the
 original link remains available if the media is expired or requires login. The
-static app cannot bypass Reddit authentication or recover unavailable media. A
-GitHub Pages deployment cannot run Python; use the static build for Pages and
+static app cannot bypass Reddit authentication or recover unavailable media.
+
+**Optional meaning search:** keyword search is the default and does not download
+a model. If you explicitly enable meaning search, the browser downloads the
+pinned Apache-2.0 `Xenova/all-MiniLM-L6-v2` q8 ONNX model (about 23 MB of weights,
+plus tokenizer files) from public Hugging Face hosting. Transformers.js and its
+WASM runtime are bundled locally; no runtime JavaScript CDN is used. Hugging
+Face model hosting may redirect to its public object-storage host, so the static
+CSP allowlists only the reviewed Hugging Face model hosts. The model itself may
+remain in the browser's model cache, but the archive, chunks, and vectors are
+never persisted in IndexedDB/localStorage and are never sent to any host.
+Meaning indexing is opt-in, asynchronous, cancellable, and rebuilt after
+replacement/clear. It uses adjacent same-conversation passages, bounded input
+and cosine similarity; long messages are split rather than silently truncated.
+Search filters apply to source messages. Exclusion/phrase syntax is keyword-only;
+Meaning and Both do not silently interpret those operators, so use Keywords for
+exact FTS syntax. Results are passages/messages, not generated answers, and
+scores are similarity ordering rather than percentages. This browser feature is
+best-effort CPU/WASM and has no universal relevance or timing guarantee; if model
+download/inference fails, keyword search remains available.
+
+A GitHub Pages deployment cannot run Python; use the static build for Pages and
 `serve.py` for the local SQLite-backed app. `.github/workflows/pages.yml` is
 `workflow_dispatch` only and uploads `dist/` using an explicit generated-artifact
 directory, but Pages publishing is not enabled by this repository.
@@ -127,4 +147,5 @@ directory, but Pages publishing is not enabled by this repository.
 - All message content is rendered via text-only DOM APIs (no innerHTML);
   untrusted message bodies from other Redditors can't execute in the page.
 - `chat.db`, export ZIPs, and `data/` are gitignored.
-- Explicitly loading an image preview is the sole external-media privacy exception: it contacts `matrix.redditspace.com` directly, without a proxy or authentication bypass. No previews are bulk-loaded.
+- Explicitly loading an image preview is an external-media privacy exception: it contacts `matrix.redditspace.com` directly, without a proxy or authentication bypass. No previews are bulk-loaded.
+- Explicitly enabling meaning search is a separate public-model download exception: it contacts reviewed Hugging Face model hosting for model files only. Message text and queries remain in browser memory and are not uploaded.
