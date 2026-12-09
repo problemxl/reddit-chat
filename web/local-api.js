@@ -121,12 +121,12 @@ export function semanticSnapshot() {
   return request('semanticSnapshot');
 }
 
-export function semanticLoad(onProgress = null) {
-  return semanticRequest('load', {}, onProgress);
+export function semanticLoad(onProgress = null, backendMode = 'auto') {
+  return semanticRequest('load', { backendMode }, onProgress);
 }
 
-export function semanticIndex(messages, onProgress = null) {
-  return semanticRequest('index', { messages }, onProgress);
+export function semanticIndex(messages, onProgress = null, options = {}) {
+  return semanticRequest('index', { messages, options }, onProgress);
 }
 
 export function semanticQuery(query, filters, options = {}, onProgress = null) {

@@ -151,9 +151,10 @@ should be handled and shared like the original Reddit export.
 **Optional meaning search:** keyword search is the default and does not download
 a model. If you explicitly enable meaning search, the browser downloads the
 pinned Apache-2.0 `Xenova/all-MiniLM-L6-v2` q8 ONNX model (about 23 MB of weights,
-plus tokenizer files) from public Hugging Face hosting. Transformers.js and its
-WASM runtime are bundled locally; no runtime JavaScript CDN is used. Hugging
-Face model hosting may redirect to its public object-storage host, so the static
+plus tokenizer files) from public Hugging Face hosting. Transformers.js and its WASM/WebGPU-capable ONNX runtime are bundled locally;
+no runtime JavaScript CDN is used. The installed Transformers.js 3.8.1 build
+uses its pinned `onnxruntime-web` 1.22.0-dev WebGPU execution provider and the
+locally copied JSEP `.mjs`/`.wasm` runtime assets. Hugging Face model hosting may redirect to its public object-storage host, so the static
 CSP allowlists only the reviewed Hugging Face model hosts. The model itself may
 remain in the browser's model cache, but the archive, chunks, and vectors are
 never persisted in IndexedDB/localStorage and are never sent to any host.
@@ -161,15 +162,24 @@ Meaning indexing is opt-in, asynchronous, cancellable, and rebuilt after
 replacement/clear. It uses adjacent same-conversation passages, bounded input
 and cosine similarity; long messages are split rather than silently truncated.
 Indexing batches up to 8 passages within a conservative 1,024 padded-token
-budget, length-buckets inputs for dynamic padding, normalizes each output row,
-and reuses exact duplicate passage text only during that build. The default
-backend is one-thread WASM; no GPU speed or shared-memory/COOP requirement is
-claimed. The optional `npm run benchmark:semantic` command uses 1,200 neutral
-synthetic messages in 30 conversations by default (override with
-`SEMANTIC_BENCHMARK_MESSAGES`), and reports model, snapshot, chunk, embedding,
-batch, and query timings. It is a network/model-cache-dependent benchmark, not
-a CI threshold; the documented baseline-to-batched result is about 1.06x on the
-reference fixture, not the requested 10x.
+budget on CPU, length-buckets inputs for dynamic padding, normalizes each output
+row, and reuses exact duplicate passage text only during that build. The backend
+selector supports Auto (try WebGPU q8, then q8 WASM), q8 WASM, explicit q8
+WebGPU, and explicit fp16 WebGPU. WebGPU setup performs an adapter probe plus an
+actual one-input embedding smoke test before reporting WebGPU; unavailable
+adapters, setup failures, inference errors, and device loss fall back to the
+pinned q8 WASM model without silently downloading both weight sets. The fp16
+option is explicit because its reviewed `model_fp16.onnx` asset is about 45.3 MB
+rather than the q8 22.97 MB asset. Adapter metadata is shown, but
+SwiftShader/software/fallback adapters and unknown adapter identities never
+receive a hardware speed claim. WebGPU batches default to up to 32 passages /
+4,096 padded tokens. The optional `npm run benchmark:semantic` command uses
+1,200 neutral synthetic messages in 30 conversations by default (override with
+`SEMANTIC_BENCHMARK_MESSAGES`), reports selected backend/model, adapter
+information, stage timings, and can run actual CPU batch tuning for 1/4/8/16
+with `SEMANTIC_BATCH_TUNING=1`. It is a network/model-cache-dependent benchmark,
+not a CI threshold; this environment has no `navigator.gpu` adapter, so no GPU
+throughput or 10x claim is made.
 The tokenizer budget includes rendered usernames, message text, and separators;
 whitespace and oversized tokens are preserved across safe splits. Search filters
 are evaluated per source message, even when a result's matching passage includes

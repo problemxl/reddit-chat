@@ -670,7 +670,7 @@ class ChatRequestHandler(BaseHTTPRequestHandler):
             return
         content = candidate.read_bytes()
         content_types = {
-            ".html": "text/html", ".js": "application/javascript",
+            ".html": "text/html", ".js": "application/javascript", ".mjs": "application/javascript",
             ".css": "text/css", ".svg": "image/svg+xml",
             ".png": "image/png", ".jpg": "image/jpeg",
             ".jpeg": "image/jpeg", ".webp": "image/webp",

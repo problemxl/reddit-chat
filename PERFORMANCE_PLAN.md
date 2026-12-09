@@ -86,13 +86,13 @@ neutral synthetic data only.
 ## Optional semantic benchmark (synthetic, 2026-12-09; rerun after token-safety fix)
 
 Run `npm run benchmark:semantic` only when network/model weights are available;
-it is not part of the default test suite. The script now explicitly checks that
-no model request occurs before the **Enable meaning search** click, requires the
-meaning index to become ready, and performs an actual paraphrase retrieval
-assertion (`waterway` → `synthetic-river`) with no lexical overlap in the
-query. It also reports fixture counts, cache-state wording, timings, model
-request URLs, and verifies that neither archive text nor query text appears in a
-request body.
+it is not part of the default test suite. The script explicitly checks that no
+model request occurs before the **Enable meaning search** click, requires the
+meaning index to become ready, performs an actual paraphrase retrieval assertion,
+and reports fixture counts, cache state, selected backend/model, adapter
+metadata, timings, model request URLs, and request-body privacy. Set
+`SEMANTIC_BATCH_TUNING=1` to run the same 1,200-message fixture through actual
+CPU batches 1, 4, 8, and 16; this does not change the production default.
 
 The benchmark fixture is deliberately only 2 messages in 2 conversations, using
 neutral synthetic text in an in-memory CSV. It is therefore not representative
@@ -108,14 +108,12 @@ one public object-storage redirect, and no request bodies.
 The model is `Xenova/all-MiniLM-L6-v2`, revision
 `751bff37182d3f1213fa05d7196b954e230abad9`, q8 ONNX, Apache-2.0. The reviewed q8
 weight file is 22,972,370 bytes (~23 MB), plus tokenizer/config files. The
-harness captures model requests and checks that no request body contains fixture
-or query text; requests should be public Hugging Face model files and any
-observed public object-storage redirect. This does not prove universal semantic
-relevance or whole-archive timing. Mixedbread's `mxbai-embed-xsmall-v1` was
-researched but is not used: its card does not explicitly document Transformers.js
-support, and its tokenizer configuration has a 512-token model-max-length
-despite a larger model config; MiniLM is the stable supported choice for this
-feature.
+reviewed optional fp16 weight is 45,297,825 bytes (~45.3 MB); it is never fetched
+unless the explicit WebGPU fp16 option is selected. The harness captures model
+requests and checks that no request body contains fixture or query text; requests
+should be public Hugging Face model files and any observed public object-storage
+redirect. This does not prove universal semantic relevance or whole-archive
+throughput. MiniLM remains the stable supported choice for this feature.
 
 ## Semantic indexing optimization (synthetic, 2026-12-09)
 
@@ -152,8 +150,20 @@ retained 8/1024 implementation was rerun three times: cold setup 32,466 /
 29,621 / 29,796 ms (median 29,796 ms). The latest cold worker breakdown ranged
 from 2,222–2,854 ms model load, 3–4 ms raw chunking, 216–232 ms model-chunk
 preparation, and 29,506–29,791 ms embedding (59 batches; 453 prepared
-passages). Single-thread WASM inference remains dominant. Query UI timings were
-40–43 ms first and 47–48 ms steady; worker query embedding/ranking was single-digit
-milliseconds. The baseline benchmark did not expose worker stage components, so
-no stage-level speedup is invented; exact model revision/dtype/backend remains
-pinned.
+passages). Single-thread WASM inference remains dominant. A fresh tuning run with
+`SEMANTIC_BATCH_TUNING=1` on this same fixture measured CPU index walls of
+30,138 ms (batch 1), 29,674 ms (4), 29,821 ms (8), and 29,676 ms (16); batch 4
+was the fastest in this run, but the differences are noise-level and do not
+support a universal CPU speedup claim. Query UI timings were 40–43 ms first and
+47–48 ms steady; worker query embedding/ranking was single-digit milliseconds.
+The implementation now offers opt-in/auto WebGPU with q8 and explicit fp16
+assets, actual adapter/model smoke validation, larger GPU-only batches, and
+fallback reporting. Transformers.js 3.8.1 resolves WebGPU through its pinned
+onnxruntime-web 1.22.0-dev JSEP provider; the static build explicitly copies
+`ort-wasm-simd-threaded.jsep.mjs` and `.wasm` under `dist/transformers/`, and
+local serving now returns `.mjs` as JavaScript. CPU's production default remains
+batch 8; batch 4 was modestly faster in one tuning run, but this remains a
+conservative choice rather than a claimed universal speedup. This environment reports no `navigator.gpu` adapter, so no
+GPU throughput or 10x claim is made. The baseline benchmark did not expose
+worker stage components, so no stage-level speedup is invented; exact model
+revision/dtype/backend remains pinned.

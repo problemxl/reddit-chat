@@ -10,6 +10,7 @@ import {
 } from '../web/semantic-search.js';
 import { prepareModelChunks, splitTokenSafe } from '../web/semantic-chunking.js';
 import { buildLengthBatches, deduplicateTextEntries, extractNormalizedRows } from '../web/semantic-batching.js';
+import { adapterDetails, normalizeBackendMode, probeWebGPU } from '../web/semantic-backend.js';
 
 const message = (id, conversation_id, message, created_ts, username = 'synthetic-account') => ({
   message_id: id, conversation_id, message, created_ts, username,
@@ -115,6 +116,19 @@ test('model chunks budget usernames, message text, and separators together', () 
   assert.equal(prepared.flatMap((chunk) => chunk.messages).some((item) => item.message_id === 'two'), true);
   assert.equal(prepared.map((chunk) => chunk.text).join(''), 'very-long-user: alpha beta\nbob: gamma');
   assert.equal(prepared.every((chunk) => !chunk.text.includes('\\n')), true);
+});
+
+test('probes WebGPU absence without throwing and does not claim hardware speed', async () => {
+  assert.deepEqual(await probeWebGPU({ navigator: {} }), {
+    available: false,
+    reason: 'WebGPU is not available in this worker',
+  });
+  assert.equal(normalizeBackendMode('webgpu-fp16'), 'webgpu-fp16');
+  assert.equal(normalizeBackendMode('unknown'), 'auto');
+  const adapter = { isFallbackAdapter: true, info: { description: 'SwiftShader' }, features: new Set(['shader-f16']) };
+  const details = adapterDetails(adapter);
+  assert.equal(details.isFallback, true);
+  assert.match(details.hardwareClaim, /speed not claimed/u);
 });
 
 test('normalizes vectors and safely handles zero vectors', () => {

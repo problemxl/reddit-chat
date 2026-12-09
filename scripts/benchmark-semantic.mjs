@@ -66,13 +66,36 @@ const timings = {};
 const started = performance.now();
 try {
   await page.goto(`http://127.0.0.1:${server.address().port}/#/search`, { waitUntil: 'networkidle' });
+  const webgpuProbe = await page.evaluate(async () => {
+    if (!navigator.gpu || typeof navigator.gpu.requestAdapter !== 'function') {
+      return { available: false, reason: 'navigator.gpu is unavailable in this real browser' };
+    }
+    try {
+      const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+      if (!adapter) return { available: false, reason: 'navigator.gpu returned no adapter' };
+      const info = adapter.info || {};
+      const description = String(info.description || '');
+      const identity = `${info.vendor || ''} ${info.architecture || ''} ${info.device || ''} ${description}`;
+      const software = adapter.isFallbackAdapter === true || /swiftshader|software|fallback/iu.test(identity);
+      return {
+        available: true,
+        adapter: { vendor: String(info.vendor || ''), architecture: String(info.architecture || ''), device: String(info.device || ''), description },
+        features: [...adapter.features].sort(),
+        hardwareClaim: software ? 'fallback/software adapter; hardware speed not claimed' : 'hardware identity not verified; speed not claimed',
+      };
+    } catch (error) {
+      return { available: false, reason: `navigator.gpu adapter probe failed: ${error?.message || error}` };
+    }
+  });
   if (modelRequests.length) throw new Error('Model files were requested before meaning search consent');
+  timings.webgpu_probe = webgpuProbe;
   await page.setInputFiles('#archive-input', { name: 'chat_history.csv', mimeType: 'text/csv', buffer: Buffer.from(fixture) });
   const importStarted = performance.now();
   await page.locator('#import-archive').click();
   await page.locator('#import-status').filter({ hasText: 'Imported' }).waitFor();
   timings.import_ms = Math.round(performance.now() - importStarted);
   const meaningStarted = performance.now();
+  if (process.env.SEMANTIC_BATCH_TUNING === '1') await page.locator('#meaning-backend').selectOption('wasm');
   await page.locator('#enable-meaning').click();
   await page.locator('#meaning-status').filter({ hasText: /ready|unavailable/u }).waitFor({ timeout: 180000 });
   timings.model_and_index_ms = Math.round(performance.now() - meaningStarted);
@@ -98,7 +121,7 @@ try {
   const warmStarted = performance.now();
   const warmStats = await page.evaluate(async () => {
     const modelStarted = performance.now();
-    const model = await window.__semanticLoad();
+    const model = await window.__semanticLoad(undefined, 'wasm');
     const snapshotStarted = performance.now();
     const snapshot = await window.__semanticSnapshot();
     const snapshotMs = Math.round(performance.now() - snapshotStarted);
@@ -106,15 +129,31 @@ try {
     return { model: { ...model, wall_ms: Math.round(performance.now() - modelStarted) }, snapshot_ms: snapshotMs, index };
   });
   timings.warm_rebuild_wall_ms = Math.round(performance.now() - warmStarted);
+  let batchTuning = null;
+  if (process.env.SEMANTIC_BATCH_TUNING === '1') {
+    batchTuning = await page.evaluate(async (batchSizes) => {
+      const snapshot = await window.__semanticSnapshot();
+      const results = {};
+      for (const batchSize of batchSizes) {
+        const started = performance.now();
+        const index = await window.__semanticIndex(snapshot, null, { batchSize });
+        results[batchSize] = {
+          wall_ms: Math.round(performance.now() - started),
+          index,
+        };
+      }
+      return results;
+    }, [1, 4, 8, 16]);
+  }
   const modelRequestBodies = modelRequests.map(({ body }) => body || '').join('\n');
   if (modelRequestBodies.includes(fixture) || queries.some((query) => modelRequestBodies.includes(query))) {
     throw new Error('Archive or query text appeared in a model request body');
   }
   console.log(JSON.stringify({
-    model: 'Xenova/all-MiniLM-L6-v2', revision: '751bff37182d3f1213fa05d7196b954e230abad9', dtype: 'q8', backend: 'wasm', wasm_threads: 1,
+    model: 'Xenova/all-MiniLM-L6-v2', revision: '751bff37182d3f1213fa05d7196b954e230abad9', dtype: workerIndexStats?.model?.dtype || 'unknown', backend: workerIndexStats?.model?.selected || 'unknown', requested_backend: workerIndexStats?.model?.requested || 'unknown', wasm_threads: 1,
     fixture: { messages: messageCount, conversations: conversationCount, long_messages: Math.ceil(messageCount / longEvery), source: 'neutral synthetic CSV' },
     cache_state: 'fresh browser context; browser cache state is inferred only from captured model requests',
-    timings: { ...timings, total_ms: Math.round(performance.now() - started), worker: { cold: workerIndexStats, last_query: workerQueryStats, warm: warmStats } },
+    timings: { ...timings, total_ms: Math.round(performance.now() - started), worker: { cold: workerIndexStats, last_query: workerQueryStats, warm: warmStats }, cpu_batch_tuning: batchTuning },
     retrieval_assertions: { queries, first_message_ids: firstMessageIds },
     model_requests: modelRequests.map(({ url, body }) => ({ url: `${new URL(url).origin}${new URL(url).pathname}`, method: 'GET', has_body: Boolean(body) })),
   }, null, 2));
