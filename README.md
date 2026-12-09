@@ -77,6 +77,7 @@ python3 -m unittest discover -s tests   # Python suite (51 synthetic tests)
 ruff check ingest.py serve.py scripts/ tests/
 npm test                              # browser-independent JS tests
 npm run build:static                  # writes the ignored dist/ artifact
+npm run benchmark:browser-import      # neutral 50k/3k Chromium benchmark
 node --check web/app.js
 ```
 
@@ -100,7 +101,11 @@ OPFS, shared-memory headers, persistence, and the network are intentionally not
 used. ZIP/CSV parsing and all SQL work happen in that worker. Only
 `chat_history.csv` / numbered parts and the `account name` field from
 `statistics.csv` are read. The importer enforces archive, decompressed member,
-member-count, field, and row limits.
+member-count, field, and row limits. Import builds the SQLite replacement with
+prepared statements, bulk FTS population, and aggregate conversation naming;
+the UI reports file-read, parse, and index timings separately. On the measured
+synthetic 50,000-message / 3,000-conversation fixture, raw file reading was
+under 500 ms; total readiness still depends on browser and device performance.
 
 The browser version has session-only privacy: imported messages disappear when
 the page is cleared or the **Clear archive** button is used. Files never leave

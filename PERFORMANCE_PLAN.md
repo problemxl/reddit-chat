@@ -1,0 +1,84 @@
+# Faster browser-local import
+
+## Targets and measurement
+
+Measure separately: file read, decompression, CSV parsing, SQLite initialization,
+message insertion, full-text indexing, conversation naming, and UI readiness.
+Target file reading below 500 ms for the synthetic benchmark archive on the
+reference machine. Do not confuse file reading with total searchable readiness,
+or promise identical timing on all devices.
+
+Benchmark with deterministic synthetic data only: at least 50,000 messages
+spread over 3,000 conversations, plus a long conversation. Record cold and warm
+runs, input size, counts, per-stage timings, and time until the first search.
+
+## Improvements to evaluate
+
+1. Reuse prepared SQLite statements instead of parsing SQL per row.
+2. Cache conversation IDs and duplicate-message identities in Maps during import.
+3. Bulk-load messages in one transaction, preserving last-occurrence duplicate
+   semantics, then populate FTS with an INSERT SELECT rather than per-row writes.
+4. Build secondary indexes after bulk insertion when benchmarks justify it.
+5. Replace per-conversation naming queries with a bounded number of aggregate
+   queries and Map lookups. Avoid repeated array filtering in conversation lists.
+6. Reduce Worker copying, redundant file reads, and progress event volume.
+7. Display accurate stage progress/timings; retain a responsive main thread.
+
+Keep archive data in session memory only. Do not introduce persistence, uploads,
+remote services, or changes to image-loading consent. Preserve import limits,
+replacement/clear behavior, query semantics, duplicate handling, and safe DOM
+rendering.
+
+## Validation
+
+Add correctness regression tests before optimizing. Compare identical synthetic
+fixtures before/after in real Chromium with locally served production bundles.
+Run JS/browser tests, static build, Python suite, and active source diagnostics.
+Publish benchmark results without any personal content. Submit a feature PR;
+do not merge or deploy automatically.
+
+## Findings and benchmark (synthetic, 2026-12-08)
+
+The deterministic fixture used for the browser measurement contains 50,000 messages
+spread across 3,000 conversations (including a 5,000-message long conversation),
+with four CSV parts in a ZIP. It is generated in `/tmp` and is not tracked. The
+compressed input was 1,155,664 bytes and the CSV members were about 2.89 MB each.
+The reference environment was this repository's production `dist/` bundle served
+from a loopback HTTP server, Playwright Chromium 1243 headless, Node 22. The
+numbers below are wall-clock medians of three cold browser runs plus one warm
+browser run; they are measurements, not CI thresholds.
+
+| run | raw file read | ZIP/CSV parse | SQLite import/index | ready to first search | total to import result |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| baseline, cold (3-run median) | 4.0 ms | not instrumented | 31,516 ms | 31,747 ms | 32,172 ms |
+| optimized, cold (3-run median) | 3.4 ms | 1,250 ms | 1,799 ms | 3,512 ms | 3,336 ms |
+| optimized, warm | 3.4 ms | 1,256 ms | 1,750 ms | 3,496 ms | 3,372 ms |
+
+Baseline total-to-import values were 32,645 / 32,172 / 30,165 ms (median
+32,172 ms); optimized cold values were 3,328 / 3,336 / 3,413 ms (median
+3,336 ms), a 9.6x speedup. Baseline first-search values were 32,142 /
+31,747 / 29,653 ms (median 31,747 ms); optimized cold values were 3,448 /
+3,512 / 3,530 ms (median 3,512 ms), a 9.0x speedup. The baseline harness did
+not instrument parse stages, so its parse cell is intentionally not estimated.
+The optimized worker returns separate `decompression_ms`, `csv_parse_ms`,
+`parse_ms`, `read_ms`, `dedupe_ms`, message/FTS/index/name timings, and
+`index_ms`; the UI reports read, parse, and index values separately. The raw
+file read is comfortably below the 500 ms reference target in this run; that
+target is deliberately not presented as a universal total-import promise.
+
+The largest improvements came from reusing prepared INSERT statements, caching
+conversation IDs and last-occurrence duplicate rows in Maps, inserting FTS rows
+with one `INSERT ... SELECT`, creating secondary indexes after bulk insertion,
+and replacing per-conversation naming queries with aggregate scans and Maps.
+Conversation participant assembly also avoids filtering the full participant list
+once for every returned conversation. Import replacement is built in a candidate
+in-memory database so parse/index failures preserve the previous session archive.
+
+Correctness coverage includes duplicate last-occurrence FTS replacement, same-
+timestamp cursor paging, many-conversation search/filter behavior, clear and
+failed-import behavior, timing output, FTS old-token removal, and retry-safe
+replacement in `tests/browser-import.test.mjs`. Remaining limitations: CSV parsing,
+ZIP decompression, SQLite indexing, and DOM readiness still vary significantly by
+browser/device; first-load WASM initialization is reported separately in worker
+stats but is not part of the raw file-read target; and the benchmark fixture is
+neutral synthetic data only.

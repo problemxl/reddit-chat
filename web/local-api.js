@@ -16,6 +16,10 @@ function getWorker() {
     }
     const request = pending.get(message.id);
     if (!request) return;
+    if (message.type === 'progress') {
+      request.onProgress?.(message.stage, message.progress);
+      return;
+    }
     pending.delete(message.id);
     if (message.ok) request.resolve(message.data);
     else request.reject(new Error(message.error || 'Local database operation failed'));
@@ -29,10 +33,10 @@ function getWorker() {
   return worker;
 }
 
-function request(type, payload = {}, transfer = []) {
+function request(type, payload = {}, transfer = [], onProgress = null) {
   return new Promise((resolve, reject) => {
     const id = nextRequestId++;
-    pending.set(id, { resolve, reject });
+    pending.set(id, { resolve, reject, onProgress });
     try {
       getWorker().postMessage({ id, type, ...payload }, transfer);
     } catch (error) {
@@ -47,16 +51,22 @@ export function localApi(path, params = {}) {
   return request('api', { path: localPath, params });
 }
 
-export async function importFiles(files) {
+export async function importFiles(files, readMs = 0, onProgress = null) {
   const transferable = [];
   const payloadFiles = [];
   for (const file of files) {
     const bytes = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(file.bytes);
-    const copy = bytes.slice();
-    payloadFiles.push({ name: file.name || 'selected file', bytes: copy.buffer });
-    transferable.push(copy.buffer);
+    // File.arrayBuffer() gives a full, transferable buffer. Only copy views
+    // that do not cover their entire backing buffer; this avoids a redundant
+    // copy for the normal picker path while keeping subarray callers safe.
+    // The full-buffer path intentionally transfers ownership to the worker.
+    const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+      ? bytes.buffer
+      : bytes.slice().buffer;
+    payloadFiles.push({ name: file.name || 'selected file', bytes: buffer });
+    transferable.push(buffer);
   }
-  return request('import', { files: payloadFiles }, transferable);
+  return request('import', { files: payloadFiles, readMs }, transferable, onProgress);
 }
 
 export function clearLocalData() {
