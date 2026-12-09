@@ -160,6 +160,16 @@ never persisted in IndexedDB/localStorage and are never sent to any host.
 Meaning indexing is opt-in, asynchronous, cancellable, and rebuilt after
 replacement/clear. It uses adjacent same-conversation passages, bounded input
 and cosine similarity; long messages are split rather than silently truncated.
+Indexing batches up to 8 passages within a conservative 1,024 padded-token
+budget, length-buckets inputs for dynamic padding, normalizes each output row,
+and reuses exact duplicate passage text only during that build. The default
+backend is one-thread WASM; no GPU speed or shared-memory/COOP requirement is
+claimed. The optional `npm run benchmark:semantic` command uses 1,200 neutral
+synthetic messages in 30 conversations by default (override with
+`SEMANTIC_BENCHMARK_MESSAGES`), and reports model, snapshot, chunk, embedding,
+batch, and query timings. It is a network/model-cache-dependent benchmark, not
+a CI threshold; the documented baseline-to-batched result is about 1.06x on the
+reference fixture, not the requested 10x.
 The tokenizer budget includes rendered usernames, message text, and separators;
 whitespace and oversized tokens are preserved across safe splits. Search filters
 are evaluated per source message, even when a result's matching passage includes

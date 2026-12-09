@@ -75,6 +75,7 @@ export function chunkMessages(messages, options = {}) {
       conversation_id: sourceMessages[0].conversation_id,
       message_ids: sourceMessages.map((message) => message.message_id),
       messages: sourceMessages,
+      parts: current.map(({ message, text }) => ({ message, text })),
       text: chunkText(current),
     });
     current = [];
@@ -84,7 +85,7 @@ export function chunkMessages(messages, options = {}) {
   for (const original of messages || []) {
     const message = { ...original, message: String(original.message ?? '') };
     const fragments = splitLongMessage(message, maxChars);
-    for (const text of fragments) {
+    for (const [fragmentIndex, text] of fragments.entries()) {
       const renderedLength = String(message.username || 'Unknown sender').length + text.length + 2;
       const gap = previousMessage && Number.isFinite(messageTime(previousMessage)) && Number.isFinite(messageTime(message))
         ? Math.abs(messageTime(message) - messageTime(previousMessage))
@@ -101,7 +102,7 @@ export function chunkMessages(messages, options = {}) {
       previousMessage = message;
       // A long message's subsequent fragments must not be joined to the next
       // message as if they were adjacent independent messages.
-      if (fragments.length > 1 && text !== fragments.at(-1)) flush();
+      if (fragmentIndex < fragments.length - 1) flush();
     }
   }
   flush();

@@ -116,3 +116,44 @@ researched but is not used: its card does not explicitly document Transformers.j
 support, and its tokenizer configuration has a 512-token model-max-length
 despite a larger model config; MiniLM is the stable supported choice for this
 feature.
+
+## Semantic indexing optimization (synthetic, 2026-12-09)
+
+The worker now batches feature extraction with dynamic padding (up to 8 passages
+and 1,024 padded tokens), sorts only the unique passage texts by tokenizer length,
+restores vectors to prepared-chunk order, normalizes each returned tensor row, and
+reuses exact duplicate passage text only within the active index build. Chunk
+metadata carries long-message fragments so preparation no longer re-renders a
+full long message once per character fragment. Count-only tokenizer calls use
+array output and an index-local text-count cache. Model operations are serialized;
+cancellation is checked before and after each batch and stale vectors are never
+committed. The default backend remains one-thread WASM; no GPU speedup is claimed
+and no COOP/COEP requirement was added.
+
+The optional benchmark command now defaults to 1,200 messages in 30 conversations,
+with 26 long messages and ten topic families, and reports first versus steady
+query timings, model request metadata, fixture counts, and request-body privacy.
+It is a UI benchmark: model load and index are still combined at the page boundary,
+while worker responses separately expose `chunk_ms`, `model_chunk_ms`,
+`embedding_ms`, `first_embedding_ms`, `index_ms`, token-cache counters, unique and
+duplicate passage counts, and batch counts for instrumentation/debugging. Run
+`SEMANTIC_BENCHMARK_MESSAGES=1000 npm run benchmark:semantic` for the minimum
+requested scale; the benchmark remains network/model-cache dependent and is not a
+CI threshold.
+
+Baseline on the same neutral 1,200-message / 30-conversation fixture (26 long
+messages) was 33,980 / 33,980 / 34,486 ms for three fresh Chromium runs, median
+33,980 ms for import plus model/index setup (model requests: 8 each). The first
+batched implementation measured 31,971 / 31,470 / 32,967 ms, median 31,971 ms;
+that is about a 1.06x median improvement, not 10x. A later 32/4096 tuning pass
+measured 35,010 ms on one run and was not retained because it was slower. The
+retained 8/1024 implementation was rerun three times: cold setup 32,466 /
+33,000 / 32,966 ms (median 32,966 ms), with same-page warm rebuilds 30,552 /
+29,621 / 29,796 ms (median 29,796 ms). The latest cold worker breakdown ranged
+from 2,222–2,854 ms model load, 3–4 ms raw chunking, 216–232 ms model-chunk
+preparation, and 29,506–29,791 ms embedding (59 batches; 453 prepared
+passages). Single-thread WASM inference remains dominant. Query UI timings were
+40–43 ms first and 47–48 ms steady; worker query embedding/ranking was single-digit
+milliseconds. The baseline benchmark did not expose worker stage components, so
+no stage-level speedup is invented; exact model revision/dtype/backend remains
+pinned.

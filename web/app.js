@@ -386,7 +386,12 @@ async function runSemanticSearch() {
   if (typeof window.__semanticQuery !== 'function') throw new Error('Meaning search is available only in the browser-local app');
   const semantic = await window.__semanticQuery(state.query, state.filters, { limit: 100000, offset: 0 });
   if (token !== state.semanticQueryToken) return null;
-  return { ...semantic, query_time_ms: Math.round(performance.now() - started) };
+  const queryTimeMs = Math.round(performance.now() - started);
+  window.__semanticBenchmark = {
+    ...(window.__semanticBenchmark || {}),
+    last_query: { ...semantic.timings, ui_ms: queryTimeMs },
+  };
+  return { ...semantic, query_time_ms: queryTimeMs };
 }
 
 function pageResults(data, offset) {

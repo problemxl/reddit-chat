@@ -5,6 +5,9 @@ import { initLinkLibrary } from './link-library-ui.js';
 
 window.__localApi = (path, params) => localApi(path, params);
 window.__semanticQuery = semanticQuery;
+window.__semanticLoad = semanticLoad;
+window.__semanticIndex = semanticIndex;
+window.__semanticSnapshot = semanticSnapshot;
 window.__reciprocalRankFusion = (await import('./semantic-search.js')).reciprocalRankFusion;
 await import('./app.js');
 initLinkLibrary({ getSnapshot: semanticSnapshot });
@@ -114,14 +117,17 @@ enableMeaning.addEventListener('click', async () => {
   meaningProgress.value = 0;
   meaningStatus.textContent = 'Starting local model…';
   try {
-    await semanticLoad((stage, value, detail) => {
+    const modelStarted = performance.now();
+    const modelStats = await semanticLoad((stage, value, detail) => {
       if (generation !== meaningGeneration) return;
       meaningProgress.value = Math.round(value || 0);
       meaningStatus.textContent = detail || (stage === 'model' ? 'Downloading model files…' : 'Preparing meaning search…');
     });
     if (generation !== meaningGeneration) return;
+    const snapshotStarted = performance.now();
     const snapshot = await semanticSnapshot();
-    await semanticIndex(snapshot, (_, value, detail) => {
+    const snapshotMs = Math.round(performance.now() - snapshotStarted);
+    const indexStats = await semanticIndex(snapshot, (_, value, detail) => {
       if (generation !== meaningGeneration) return;
       meaningProgress.value = Math.round(value || 0);
       meaningStatus.textContent = detail || 'Building a session-only meaning index…';
@@ -131,7 +137,14 @@ enableMeaning.addEventListener('click', async () => {
     searchMode.options[2].disabled = false;
     searchMode.value = 'meaning';
     meaningProgress.value = 100;
-    meaningStatus.textContent = 'Meaning index ready. Messages and vectors remain in this session.';
+    window.__semanticBenchmark = {
+      model: { ...modelStats, wall_ms: Math.round(performance.now() - modelStarted) },
+      snapshot_ms: snapshotMs,
+      index: indexStats,
+    };
+    const indexTimings = indexStats?.timings || {};
+    const indexCounts = indexStats?.counts || {};
+    meaningStatus.textContent = `Meaning index ready: ${indexStats?.chunks || 0} passages · ${Math.round(indexTimings.embedding_ms || 0)} ms embedding · ${indexCounts.embedding_batches || 0} batches${indexCounts.duplicate_chunks ? ` · reused ${indexCounts.duplicate_chunks} duplicate passages` : ''}. Messages and vectors remain in this session.`;
     window.dispatchEvent(new Event('search-mode-changed'));
   } catch (error) {
     if (generation === meaningGeneration) meaningStatus.textContent = `Meaning search unavailable: ${error.message}. Keywords remain available.`;

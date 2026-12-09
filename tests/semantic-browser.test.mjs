@@ -43,14 +43,24 @@ async function makePage(browser, { delayed = false } = {}) {
       constructor() {
         super();
         this.delayed = isDelayed;
+        this.indexRequestId = 0;
+        this.cancelled = new Set();
+        window.__semanticMock = this;
       }
 
       postMessage(message) {
         const reply = (payload, delay = 0) => window.setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: payload })), delay);
+        if (message.type === 'cancel') {
+          this.cancelled.add(message.id);
+          return;
+        }
         if (message.type === 'load') {
-          reply({ id: message.id, ok: true, data: { cached: false } }, this.delayed ? 80 : 0);
+          this.loadRequestId = message.id;
+          reply({ id: message.id, ok: true, data: { cached: false, load_ms: 1 } }, this.delayed ? 80 : 0);
         } else if (message.type === 'index') {
-          reply({ id: message.id, ok: true, data: { chunks: 1, messages: 1, index_ms: 1 } });
+          this.indexRequestId = message.id;
+          const payload = { chunks: 1, messages: 1, index_ms: 1, timings: { embedding_ms: 1 }, counts: { embedding_batches: 1 } };
+          reply({ id: message.id, ok: true, data: payload }, this.delayed ? 80 : 0);
         } else if (message.type === 'query') {
           reply({ id: message.id, ok: true, data: { results: [], match_count: 0 } });
         } else if (message.type === 'clear') {
@@ -98,6 +108,7 @@ test('meaning UI requires consent, supports mode/clear, and ignores a stale canc
     await page.locator('#enable-meaning').click();
     await page.waitForTimeout(5);
     await page.locator('#cancel-meaning').click();
+    assert.equal(await page.evaluate(() => window.__semanticMock.cancelled.has(window.__semanticMock.loadRequestId)), true);
     await page.locator('#meaning-status').filter({ hasText: 'canceled' }).waitFor();
     await page.waitForTimeout(140);
     assert.equal(await page.locator('#search-mode').inputValue(), 'keywords');
