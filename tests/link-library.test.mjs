@@ -49,6 +49,21 @@ test('deduplicates URLs while retaining every source occurrence and accurate cou
   assert.equal(index.links.find((item) => item.url === mediaUrl).isMedia, true);
 });
 
+test('uses created_at for null timestamps and keeps unknown dates sortable', () => {
+  const index = buildLinkIndex([
+    {
+      message_id: 'dated', created_ts: null, created_at: '2025-01-05 00:00:00 UTC',
+      message: 'https://dated.invalid/with-fallback-date',
+    },
+    { message_id: 'unknown', created_ts: null, created_at: '', message: 'https://unknown.invalid/no-date' },
+  ]);
+  const dated = index.links.find((link) => link.url.includes('dated.invalid'));
+  const unknown = index.links.find((link) => link.url.includes('unknown.invalid'));
+  assert.equal(dated.occurrences[0].createdTs, Date.parse('2025-01-05T00:00:00Z') / 1000);
+  assert.equal(unknown.latestTs, null);
+  assert.deepEqual(sortLinks(index.links, 'recent').map((link) => link.url), [dated.url, unknown.url]);
+});
+
 test('filters by exact hostname, source metadata, inclusive dates, and link kind', () => {
   const index = buildLinkIndex(messages);
   assert.equal(filterLinkIndex(index, { domain: 'example.invalid.evil' }).links.length, 0);

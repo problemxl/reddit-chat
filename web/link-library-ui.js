@@ -182,7 +182,7 @@ function sourceRow(occurrence) {
   jump.addEventListener('click', () => {
     const params = new URLSearchParams();
     params.set('focus', occurrence.messageId);
-    window.location.hash = `#/conversation/${encodeURIComponent(occurrence.conversationId)}?${params}`;
+    window.location.hash = `#/conversation/${encodeURIComponent(String(occurrence.conversationId))}?${params.toString()}`;
   });
   row.append(details, jump);
   return row;

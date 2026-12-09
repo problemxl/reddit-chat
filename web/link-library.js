@@ -38,10 +38,19 @@ export function extractHttpUrls(text) {
 }
 
 function timestampOf(message) {
-  const numeric = Number(message?.created_ts);
-  if (Number.isFinite(numeric)) return numeric;
+  const raw = message?.created_ts;
+  if (raw !== null && raw !== undefined && raw !== '') {
+    const numeric = Number(raw);
+    if (Number.isFinite(numeric)) return numeric;
+  }
   const parsed = Date.parse(String(message?.created_at || '').replace(/ UTC$/u, 'Z'));
-  return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
+  return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : null;
+}
+
+function compareTimestamps(left, right) {
+  if (left === null && right !== null) return -1;
+  if (left !== null && right === null) return 1;
+  return (left ?? 0) - (right ?? 0);
 }
 
 function hostnameOf(url) {
@@ -70,15 +79,17 @@ export function buildLinkIndex(messages = []) {
     for (const { url, isMedia } of extractHttpUrls(String(message?.message ?? ''))) {
       let link = linksByUrl.get(url);
       if (!link) {
-        link = { url, hostname: hostnameOf(url), isMedia, occurrences: [], latestTs: 0, latestOrder: -1 };
+        link = { url, hostname: hostnameOf(url), isMedia, occurrences: [], latestTs: null, latestOrder: -1 };
         linksByUrl.set(url, link);
       }
       const occurrence = occurrenceFor(message, url, isMedia);
       occurrence.order = occurrenceOrder;
       occurrenceOrder += 1;
       link.occurrences.push(occurrence);
-      link.latestTs = Math.max(link.latestTs, occurrence.createdTs);
-      link.latestOrder = occurrence.order;
+      if (compareTimestamps(occurrence.createdTs, link.latestTs) >= 0) {
+        link.latestTs = occurrence.createdTs;
+        link.latestOrder = occurrence.order;
+      }
       occurrenceCount += 1;
     }
   }
@@ -97,8 +108,8 @@ function occurrenceMatches(occurrence, filters) {
   }
   if (filters.conversation && occurrence.conversationId !== String(filters.conversation)) return false;
   if (filters.sender && occurrence.sender !== String(filters.sender)) return false;
-  if (filters.from && occurrence.createdTs < dateBoundary(filters.from, false)) return false;
-  if (filters.to && occurrence.createdTs > dateBoundary(filters.to, true)) return false;
+  if (filters.from && (occurrence.createdTs === null || occurrence.createdTs < dateBoundary(filters.from, false))) return false;
+  if (filters.to && (occurrence.createdTs === null || occurrence.createdTs > dateBoundary(filters.to, true))) return false;
   if (filters.kind === 'media' && !occurrence.isMedia) return false;
   if (filters.kind === 'text' && occurrence.isMedia) return false;
   return true;
@@ -116,7 +127,7 @@ export function filterLinkIndex(index, filters = {}) {
   for (const link of index?.links || []) {
     const occurrences = link.occurrences.filter((occurrence) => occurrenceMatches(occurrence, filters));
     if (!occurrences.length) continue;
-    const latest = occurrences.reduce((current, occurrence) => occurrence.createdTs > current.createdTs
+    const latest = occurrences.reduce((current, occurrence) => compareTimestamps(occurrence.createdTs, current.createdTs) > 0
       || (occurrence.createdTs === current.createdTs && occurrence.order > current.order) ? occurrence : current);
     links.push({ ...link, occurrences, latestTs: latest.createdTs, latestOrder: latest.order });
     occurrenceCount += occurrences.length;
@@ -128,7 +139,7 @@ export function sortLinks(links = [], sort = 'recent') {
   return [...links].sort((left, right) => {
     if (sort === 'domain') return left.hostname.localeCompare(right.hostname) || left.url.localeCompare(right.url);
     if (sort === 'url') return left.url.localeCompare(right.url);
-    return right.latestTs - left.latestTs || right.latestOrder - left.latestOrder || left.url.localeCompare(right.url);
+    return compareTimestamps(right.latestTs, left.latestTs) || right.latestOrder - left.latestOrder || left.url.localeCompare(right.url);
   });
 }
 

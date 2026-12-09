@@ -75,10 +75,19 @@ channel, subreddit, conversation type. Old-style private messages
 ```bash
 python3 -m unittest discover -s tests   # Python suite (51 synthetic tests)
 ruff check ingest.py serve.py scripts/ tests/
-npm test                              # browser-independent JS tests
+npm test                              # builds static assets once, then runs the JS suite
 npm run build:static                  # writes the ignored dist/ artifact
 npm run benchmark:browser-import      # neutral 50k/3k Chromium benchmark
 node --check web/app.js
+```
+
+`npm test` runs the browser tests against one shared build, so parallel test
+workers do not overwrite `dist/`. To invoke Node's test runner directly, build
+that shared artifact first:
+
+```bash
+npm run build:static
+node --test tests/*.test.mjs
 ```
 
 ## Static browser-only version
@@ -114,6 +123,30 @@ image previews make no network request. If you explicitly click a preview, the
 browser contacts Reddit's allowlisted Matrix media host to load that image; the
 original link remains available if the media is expired or requires login. The
 static app cannot bypass Reddit authentication or recover unavailable media.
+
+### Links & Media
+
+The browser-local **Links & Media** utility is lazy: it reads a session-only
+message snapshot and builds its index only when the tab is opened. It does not
+make a network request while indexing. It deduplicates HTTP(S) URLs while
+retaining source occurrences, and can filter by exact domain, conversation,
+sender, inclusive date range, and text/media type. URL, domain, and recent
+sorts are paginated so opening the utility does not render the entire index at
+once. Opening a source jumps back to its message; links are opened separately
+and media previews remain click-to-load.
+
+### Private exports
+
+From a conversation, **Download conversation** can create a complete, private
+HTML, Markdown, or CSV export. It fetches all messages independently of the
+currently rendered/virtualized portion of the conversation; HTML is text-only
+and does not embed or load media. From search, **Download loaded search results
+(CSV)** exports only the result objects already loaded in the current result
+list. It does not silently fetch additional matches, and the UI labels this
+loaded-results limit explicitly. CSV fields are quoted safely and formula-like
+text is prefixed to reduce spreadsheet formula execution risk. These downloads
+contain private chat content: they are generated locally, never uploaded, and
+should be handled and shared like the original Reddit export.
 
 **Optional meaning search:** keyword search is the default and does not download
 a model. If you explicitly enable meaning search, the browser downloads the

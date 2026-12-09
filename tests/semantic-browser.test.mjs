@@ -4,11 +4,8 @@ import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 
-const run = promisify(execFile);
 const ROOT = join(process.cwd(), 'dist');
 const HEADER = 'message_id,created_at,updated_at,username,message,thread_parent_message_id,channel_url,subreddit,channel_name,conversation_type';
 const browserAvailable = existsSync(chromium.executablePath());
@@ -84,7 +81,6 @@ async function importOne(page) {
 test('meaning UI requires consent, supports mode/clear, and ignores a stale canceled setup', {
   skip: !browserAvailable,
 }, async () => {
-  await run('node', ['scripts/build-static.mjs']);
   const server = await startServer();
   const browser = await chromium.launch({ headless: true });
   try {

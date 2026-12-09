@@ -10,6 +10,7 @@
     "build:static": "node scripts/build-static.mjs",
     "benchmark:browser-import": "npm run build:static && node scripts/benchmark-browser-import.mjs",
     "benchmark:semantic": "npm run build:static && node scripts/benchmark-semantic.mjs",
+    "pretest": "npm run build:static",
     "test": "node --test tests/*.test.mjs",
     "test:python": "python3 -m unittest discover -s tests"
   },

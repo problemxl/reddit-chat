@@ -4,11 +4,8 @@ import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 
-const run = promisify(execFile);
 const ROOT = join(process.cwd(), 'dist');
 const GOOD_MEDIA_URL = 'https://matrix.redditspace.com/_matrix/media/v3/download/reddit.com/synthetic-library-image';
 const HEADER = 'message_id,created_at,updated_at,username,message,thread_parent_message_id,channel_url,subreddit,channel_name,conversation_type';
@@ -45,7 +42,6 @@ async function startServer() {
 test('static Links & Media tab indexes lazily, jumps to a source, consents to media, and clears safely', {
   skip: !browserAvailable,
 }, async () => {
-  await run('node', ['scripts/build-static.mjs']);
   const server = await startServer();
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
