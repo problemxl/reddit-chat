@@ -24,7 +24,9 @@ input.addEventListener('change', () => {
 });
 
 async function readSelectedFiles() {
-  return Promise.all(selectedFiles.map(async ({ name, file }) => ({ name, bytes: new Uint8Array(await file.arrayBuffer()) })));
+  const started = performance.now();
+  const files = await Promise.all(selectedFiles.map(async ({ name, file }) => ({ name, bytes: new Uint8Array(await file.arrayBuffer()) })));
+  return { files, readMs: performance.now() - started };
 }
 
 importButton.addEventListener('click', async () => {
@@ -34,11 +36,15 @@ importButton.addEventListener('click', async () => {
   progress.value = 15;
   status.textContent = 'Parsing and indexing locally…';
   try {
-    const files = await readSelectedFiles();
+    const { files, readMs } = await readSelectedFiles();
     progress.value = 45;
-    const stats = await importFiles(files);
+    const stats = await importFiles(files, readMs, (stage, value) => {
+      progress.value = Math.max(progress.value, Math.min(95, value));
+      status.textContent = stage === 'parse' ? 'Reading and parsing locally…' : 'Building the local search index…';
+    });
     progress.value = 100;
-    status.textContent = `Imported ${new Intl.NumberFormat().format(stats.messages)} messages in memory.`;
+    const timings = stats.timings || {};
+    status.textContent = `Imported ${new Intl.NumberFormat().format(stats.messages)} messages in memory · read ${Math.round(timings.read_ms ?? readMs)} ms · parse ${Math.round(timings.parse_ms ?? 0)} ms · index ${Math.round(timings.index_ms ?? 0)} ms.`;
     selectedFiles = [];
     input.value = '';
     selection.textContent = 'No files selected.';

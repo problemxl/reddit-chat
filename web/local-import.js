@@ -29,6 +29,10 @@ function bytesOf(value) {
   return new TextEncoder().encode(String(value ?? '')).byteLength;
 }
 
+function now() {
+  return globalThis.performance?.now?.() ?? Date.now();
+}
+
 function decodeUtf8(bytes, filename) {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -86,7 +90,11 @@ export function parseCsvRecords(text, filename = 'CSV', limits = {}) {
         field += character;
         if (character === '\n') line += 1;
       }
-      checkField();
+      // Checking the encoded size for every character makes large exports
+      // quadratic because TextEncoder must re-encode the whole field. The
+      // source/archive limits bound the temporary string; check exactly when
+      // the inexpensive UTF-16 length could have crossed the byte limit.
+      if (field.length > maxFieldBytes) checkField();
       continue;
     }
     if (afterQuote) {
@@ -114,7 +122,7 @@ export function parseCsvRecords(text, filename = 'CSV', limits = {}) {
       line += 1;
     } else {
       field += character;
-      checkField();
+      if (field.length > maxFieldBytes) checkField();
     }
   }
   if (inQuotes) throw new ImportError(`${filename}: unterminated quoted field`);
@@ -208,6 +216,7 @@ function unzipArchive(bytes, filename) {
  * the DOM so the worker and synthetic Node tests exercise the same parser.
  */
 export function parseImportFiles(files) {
+  const parseStarted = now();
   const selected = [...(files || [])];
   if (!selected.length) throw new ImportError('Choose a ZIP or CSV export first');
   const totalInput = selected.reduce((sum, file) => sum + asBytes(file).byteLength, 0);
@@ -215,11 +224,14 @@ export function parseImportFiles(files) {
 
   const chatMembers = [];
   let accountName = null;
+  let decompressionMs = 0;
   for (const file of selected) {
     const bytes = asBytes(file);
     const filename = String(file.name || 'selected file');
     if (filename.toLowerCase().endsWith('.zip')) {
+      const decompressStarted = now();
       const entries = unzipArchive(bytes, filename);
+      decompressionMs += now() - decompressStarted;
       for (const [name, value] of Object.entries(entries)) {
         if (name.endsWith('/')) continue;
         const shortName = basename(name);
@@ -242,6 +254,7 @@ export function parseImportFiles(files) {
   }
   if (!chatMembers.length) throw new ImportError('Required chat_history.csv files were not found');
 
+  const csvStarted = now();
   const rows = [];
   for (const [filename, bytes] of chatMembers) {
     rows.push(...parseCsvText(decodeUtf8(bytes, filename), filename, {
@@ -250,5 +263,13 @@ export function parseImportFiles(files) {
     if (rows.length > MAX_ROWS) throw new ImportError('CSV row limit exceeded');
   }
   if (!rows.length) throw new ImportError('No chat messages found');
-  return { rows, accountName };
+  return {
+    rows,
+    accountName,
+    timings: {
+      decompression_ms: decompressionMs,
+      csv_parse_ms: now() - csvStarted,
+      parse_ms: now() - parseStarted,
+    },
+  };
 }

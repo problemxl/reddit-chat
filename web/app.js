@@ -688,7 +688,7 @@ function handleScroll() {
 }
 
 async function loadConversations() {
-  const data = await api('/conversations', { limit: 200, offset: 0 });
+  const data = await api('/conversations', { limit: 5000, offset: 0 });
   state.conversations = Array.isArray(data) ? data : [];
   const participantSet = new Set();
   for (const conversation of state.conversations) {
