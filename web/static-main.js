@@ -1,11 +1,13 @@
 import {
   importFiles, clearLocalData, clearSemanticData, localApi, semanticSnapshot, semanticLoad, semanticIndex, semanticQuery, cancelSemantic,
 } from './local-api.js';
+import { initLinkLibrary } from './link-library-ui.js';
 
 window.__localApi = (path, params) => localApi(path, params);
 window.__semanticQuery = semanticQuery;
 window.__reciprocalRankFusion = (await import('./semantic-search.js')).reciprocalRankFusion;
 await import('./app.js');
+initLinkLibrary({ getSnapshot: semanticSnapshot });
 
 const input = document.getElementById('archive-input');
 const importButton = document.getElementById('import-archive');

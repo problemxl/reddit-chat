@@ -1,5 +1,11 @@
 import { extractAllowlistedMediaUrls } from './media-previews.js';
 
+let archiveExportModule;
+function getArchiveExportModule() {
+  if (!archiveExportModule) archiveExportModule = import('./archive-export.js');
+  return archiveExportModule;
+}
+
 const API_BASE = '/api';
 const SEARCH_PAGE_SIZE = 50;
 const MESSAGE_PAGE_SIZE = 100;
@@ -37,6 +43,8 @@ const state = {
   conversationLoadToken: 0,
   searchRequestToken: 0,
   retryAction: null,
+  exportGeneration: 0,
+  exportBusy: false,
 };
 
 const elements = {};
@@ -82,6 +90,152 @@ function showError(message, retryAction = null) {
 function hideError() {
   elements.errorBanner.hidden = true;
   state.retryAction = null;
+}
+
+function setExportBusy(busy) {
+  state.exportBusy = busy;
+  if (elements.searchExportButton) elements.searchExportButton.disabled = busy || !state.results.length;
+  if (elements.conversationExportButton) {
+    elements.conversationExportButton.disabled = busy || state.isLoadingMessages || !state.currentConversationId;
+  }
+}
+
+function makeExportLabel(text) {
+  return createTextElement('span', text);
+}
+
+function makeExportSelect(id, label, options) {
+  const wrapper = document.createElement('label');
+  wrapper.className = 'export-format-control';
+  wrapper.appendChild(makeExportLabel(label));
+  const select = document.createElement('select');
+  select.id = id;
+  select.setAttribute('aria-label', label);
+  for (const option of options) select.appendChild(new Option(option.label, option.value));
+  wrapper.appendChild(select);
+  return { wrapper, select };
+}
+
+function setupExportControls() {
+  const searchHeading = elements.resultsHeading?.closest('.view-heading');
+  if (searchHeading && !elements.searchExportButton) {
+    const controls = document.createElement('div');
+    controls.className = 'export-controls';
+    const format = makeExportSelect('search-export-format', 'Search export format', [
+      { label: 'CSV', value: 'csv' },
+    ]);
+    const disclosure = createTextElement('p', 'Downloads contain private chats. Search export includes loaded results only.', 'export-disclosure');
+    const button = document.createElement('button');
+    button.id = 'search-export-button';
+    button.type = 'button';
+    button.className = 'secondary-button';
+    button.textContent = 'Download loaded search results (CSV)';
+    button.addEventListener('click', exportSearchResults);
+    controls.append(format.wrapper, button, disclosure);
+    searchHeading.appendChild(controls);
+    elements.searchExportFormat = format.select;
+    elements.searchExportButton = button;
+  }
+
+  const conversationToolbar = elements.conversationHeading?.closest('.conversation-toolbar');
+  if (conversationToolbar && !elements.conversationExportButton) {
+    const controls = document.createElement('div');
+    controls.className = 'export-controls';
+    const format = makeExportSelect('conversation-export-format', 'Conversation export format', [
+      { label: 'Readable HTML', value: 'html' },
+      { label: 'Markdown', value: 'markdown' },
+      { label: 'CSV', value: 'csv' },
+    ]);
+    const disclosure = createTextElement('p', 'Downloads contain private chats and include all messages in this conversation.', 'export-disclosure');
+    const button = document.createElement('button');
+    button.id = 'conversation-export-button';
+    button.type = 'button';
+    button.className = 'secondary-button';
+    button.textContent = 'Download conversation (all messages)';
+    button.addEventListener('click', exportConversation);
+    controls.append(format.wrapper, button, disclosure);
+    conversationToolbar.appendChild(controls);
+    elements.conversationExportFormat = format.select;
+    elements.conversationExportButton = button;
+  }
+  setExportBusy(false);
+}
+
+function exportIsCurrent(conversationId, generation) {
+  return conversationId === state.currentConversationId && generation === state.exportGeneration;
+}
+
+function exportFormatDetails(format) {
+  if (format === 'html') return { extension: '.html', mime: 'text/html;charset=utf-8' };
+  if (format === 'markdown') return { extension: '.md', mime: 'text/markdown;charset=utf-8' };
+  return { extension: '.csv', mime: 'text/csv;charset=utf-8' };
+}
+
+async function fetchConversationExportPage(conversationId, params) {
+  if (typeof window.__localApi === 'function') {
+    // The local worker's search API already exposes bounded offset pages and
+    // the same message-only fields, including rows with null timestamps.
+    const page = await api('/search', {
+      q: '', conversation: conversationId, limit: Math.min(params.limit, 200), offset: params.offset,
+    });
+    return { message_count: page.match_count, messages: page.results };
+  }
+  return api(`/conversations/${conversationId}/messages`, params);
+}
+
+async function exportConversation() {
+  const conversationId = state.currentConversationId;
+  const generation = state.exportGeneration;
+  if (state.exportBusy || !conversationId || state.isLoadingMessages) return;
+  setExportBusy(true);
+  try {
+    const archive = await getArchiveExportModule();
+    const messages = await archive.collectConversationMessages(
+      fetchConversationExportPage,
+      conversationId,
+      { pageSize: 200, isCurrent: () => exportIsCurrent(conversationId, generation) },
+    );
+    if (!exportIsCurrent(conversationId, generation)) throw new archive.ExportCanceledError();
+    const conversation = state.currentConversation || {
+      conversation_id: conversationId,
+      channel_name: elements.conversationHeading.textContent,
+    };
+    const format = elements.conversationExportFormat.value;
+    const details = exportFormatDetails(format);
+    let content;
+    if (format === 'html') content = archive.serializeConversationHtml(conversation, messages);
+    else if (format === 'markdown') content = archive.serializeConversationMarkdown(conversation, messages);
+    else content = archive.serializeConversationCsv(conversation, messages);
+    archive.downloadBlob(
+      content,
+      archive.sanitizeFilename(conversation.channel_name || `conversation-${conversationId}`, details.extension),
+      details.mime,
+    );
+  } catch (error) {
+    if (exportIsCurrent(conversationId, generation) && error?.name !== 'ExportCanceledError') {
+      showError(`Could not export conversation: ${error.message}`);
+    }
+  } finally {
+    if (exportIsCurrent(conversationId, generation)) setExportBusy(false);
+  }
+}
+
+async function exportSearchResults() {
+  if (state.exportBusy || !state.results.length) return;
+  const results = state.results.slice();
+  setExportBusy(true);
+  try {
+    const archive = await getArchiveExportModule();
+    archive.downloadBlob(
+      archive.serializeSearchResultsCsv(results),
+      archive.sanitizeFilename('search-results-loaded-only', '.csv'),
+      'text/csv;charset=utf-8',
+    );
+  } catch (error) {
+    showError(`Could not export search results: ${error.message}`);
+  } finally {
+    setExportBusy(false);
+  }
 }
 
 async function api(path, params = {}) {
@@ -386,6 +540,7 @@ function renderResults(append = false, newStart = 0) {
     : '';
   elements.loadMore.hidden = !state.hasMoreResults;
   elements.loadMore.disabled = false;
+  setExportBusy(state.exportBusy);
 }
 
 async function runSearch({ append = false, updateHash = true } = {}) {
@@ -630,6 +785,7 @@ async function loadMessages({ direction = 'initial', focus = '' } = {}) {
   const conversationId = state.currentConversationId;
   const conversationToken = state.conversationLoadToken;
   state.isLoadingMessages = true;
+  setExportBusy(state.exportBusy);
   const token = ++state.messageRequestToken;
   const params = { limit: direction === 'initial' ? INITIAL_MESSAGE_PAGE_SIZE : MESSAGE_PAGE_SIZE };
   if (direction === 'older' && state.messageBefore !== null && state.messageBeforeId !== null) {
@@ -692,7 +848,10 @@ async function loadMessages({ direction = 'initial', focus = '' } = {}) {
     elements.messagesStatus.hidden = false;
     return false;
   } finally {
-    if (isCurrent()) state.isLoadingMessages = false;
+    if (isCurrent()) {
+      state.isLoadingMessages = false;
+      setExportBusy(state.exportBusy);
+    }
   }
 }
 
@@ -702,7 +861,9 @@ async function openConversation(conversationId, query = '', focus = '') {
   // A new route owns the pane immediately. The old request may still resolve,
   // but its token and conversation generation no longer match this view.
   const conversationToken = ++state.conversationLoadToken;
+  ++state.exportGeneration;
   ++state.messageRequestToken;
+  state.exportBusy = false;
   state.isLoadingMessages = false;
   state.currentConversationId = id;
   state.conversationQuery = query || '';
@@ -893,9 +1054,21 @@ function navigateResults(direction) {
 
 async function init() {
   cacheElements();
+  setupExportControls();
   bindEvents();
   window.reloadChatApplication = loadApplicationData;
-  window.addEventListener('local-data-changed', () => loadApplicationData());
+  window.addEventListener('local-data-changed', () => {
+    ++state.exportGeneration;
+    ++state.messageRequestToken;
+    state.exportBusy = false;
+    state.isLoadingMessages = false;
+    state.currentConversationId = null;
+    state.currentConversation = null;
+    state.messages = [];
+    setExportBusy(false);
+    setView('search');
+    loadApplicationData();
+  });
   await loadApplicationData();
 }
 
