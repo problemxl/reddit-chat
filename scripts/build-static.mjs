@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,8 +17,11 @@ const transformersRuntimeFiles = [
 ];
 
 await mkdir(dist, { recursive: true });
-await cp(join(root, 'web/static.html'), join(dist, 'index.html'));
-await cp(join(root, 'web/style.css'), join(dist, 'style.css'));
+// copyFile replaces an existing destination without the remove/chmod window that
+// makes concurrent browser-suite builds race with one another.
+await copyFile(join(root, 'web/static.html'), join(dist, 'index.html'));
+await copyFile(join(root, 'web/style.css'), join(dist, 'style.css'));
+await copyFile(join(root, 'web/link-library.css'), join(dist, 'link-library.css'));
 await cp(join(sqlitePackage, 'dist/sqlite3.wasm'), join(dist, 'sqlite3.wasm'));
 await cp(join(root, 'node_modules/fflate/LICENSE'), join(dist, 'fflate-LICENSE'));
 await mkdir(join(dist, 'transformers'), { recursive: true });

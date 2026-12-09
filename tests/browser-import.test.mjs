@@ -1,14 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 
-const run = promisify(execFile);
 const ROOT = join(process.cwd(), 'dist');
 const HEADER = 'message_id,created_at,updated_at,username,message,thread_parent_message_id,channel_url,subreddit,channel_name,conversation_type';
 const csvValue = (value) => {
@@ -29,7 +26,6 @@ const browserAvailable = existsSync(chromium.executablePath());
 test('browser import replaces safely, preserves duplicate and cursor semantics, and reports timings', {
   skip: !browserAvailable,
 }, async () => {
-  await run('node', ['scripts/build-static.mjs']);
   const server = createServer(async (request, response) => {
     const requestPath = new URL(request.url, 'http://127.0.0.1').pathname;
     const file = requestPath === '/' ? 'index.html' : requestPath.slice(1);

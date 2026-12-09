@@ -359,7 +359,8 @@ self.addEventListener('message', async (event) => {
       resetDatabase(); response(id, true, stats()); return;
     }
     if (type === 'semanticSnapshot') {
-      const snapshot = rows(`SELECT m.message_id, m.conversation_id, c.display_name AS conversation_name,
+      const snapshot = rows(`SELECT m.message_id, m.conversation_id,
+                                   COALESCE(c.display_name, c.channel_name, 'Conversation') AS conversation_name,
                                    m.username, m.message, m.created_at, m.created_ts, m.subreddit
                             FROM messages m JOIN conversations c ON c.conversation_id = m.conversation_id
                             ORDER BY m.conversation_id, m.created_ts, m.message_id`);

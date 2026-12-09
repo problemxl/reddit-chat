@@ -30,6 +30,7 @@ jobs:
           mkdir -p _pages
           cp dist/index.html _pages/index.html
           cp dist/style.css _pages/style.css
+          cp dist/link-library.css _pages/link-library.css
           cp dist/static-main.js _pages/static-main.js
           cp dist/local-worker.js _pages/local-worker.js
           cp dist/semantic-worker.js _pages/semantic-worker.js

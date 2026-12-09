@@ -8,6 +8,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://matrix.redditspace.com; connect-src 'self' https://huggingface.co https://us.aws.cdn.hf.co https://cdn-lfs.hf.co; script-src 'self'; style-src 'self'; worker-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none';">
   <title>Reddit Chat Search</title>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./link-library.css">
 </head>
 <body class="min-h-screen bg-zinc-950 text-zinc-100 antialiased">
   <header class="site-header">
@@ -40,6 +41,7 @@
       <input id="archive-input" class="sr-only" type="file" accept=".zip,.csv" multiple>
       <button id="import-archive" class="search-button" type="button" disabled>Import archive</button>
       <button id="clear-archive" class="secondary-button" type="button">Clear archive</button>
+      <button id="open-link-library" class="secondary-button" type="button" aria-expanded="false">Links &amp; Media</button>
     </div>
     <p id="import-selection" class="import-selection" aria-live="polite">No files selected.</p>
     <progress id="import-progress" max="100" value="0" hidden></progress>
@@ -103,6 +105,32 @@
   </section>
 
   <main id="app-main" class="app-main">
+    <section id="link-library-panel" class="link-library-panel" aria-labelledby="link-library-heading" hidden>
+      <div class="link-library-toolbar">
+        <button id="close-link-library" class="secondary-button" type="button">← Back to search</button>
+        <div>
+          <p class="eyebrow">Archive utility</p>
+          <h2 id="link-library-heading">Links &amp; Media</h2>
+          <p id="link-library-status" class="link-library-status" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+      <div class="link-library-controls" aria-label="Link library filters">
+        <label class="filter-control"><span>Search URLs</span><input id="link-library-search" type="search" autocomplete="off" placeholder="Filter URLs…"></label>
+        <label class="filter-control"><span>Domain</span><select id="link-library-domain"><option value="">All domains</option></select></label>
+        <label class="filter-control"><span>Conversation</span><select id="link-library-conversation"><option value="">All conversations</option></select></label>
+        <label class="filter-control"><span>Sender</span><select id="link-library-sender"><option value="">All senders</option></select></label>
+        <label class="filter-control date-control"><span>From</span><input id="link-library-from" type="date"></label>
+        <label class="filter-control date-control"><span>To</span><input id="link-library-to" type="date"></label>
+        <label class="filter-control"><span>Type</span><select id="link-library-kind"><option value="">Links &amp; media</option><option value="text">Text links</option><option value="media">Media only</option></select></label>
+        <label class="filter-control"><span>Sort</span><select id="link-library-sort"><option value="recent">Recent</option><option value="domain">Domain</option><option value="url">URL</option></select></label>
+        <button id="clear-link-library-filters" class="secondary-button" type="button">Reset filters</button>
+      </div>
+      <p id="link-library-count" class="result-count" role="status" aria-live="polite"></p>
+      <div id="link-library-list" class="link-library-list" aria-live="polite"></div>
+      <div id="link-library-empty" class="empty-state" hidden><h3>No links match</h3><p>Try clearing one of the filters.</p></div>
+      <button id="link-library-load-more" class="load-more secondary-button" type="button" hidden>Load more</button>
+    </section>
+
     <section id="search-view" aria-labelledby="results-heading">
       <div class="view-heading">
         <div>
