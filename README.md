@@ -127,7 +127,11 @@ never persisted in IndexedDB/localStorage and are never sent to any host.
 Meaning indexing is opt-in, asynchronous, cancellable, and rebuilt after
 replacement/clear. It uses adjacent same-conversation passages, bounded input
 and cosine similarity; long messages are split rather than silently truncated.
-Search filters apply to source messages. Exclusion/phrase syntax is keyword-only;
+The tokenizer budget includes rendered usernames, message text, and separators;
+whitespace and oversized tokens are preserved across safe splits. Search filters
+are evaluated per source message, even when a result's matching passage includes
+nearby context from other senders or dates; that context is explanatory and does
+not make those out-of-filter messages selectable. Exclusion/phrase syntax is keyword-only;
 Meaning and Both do not silently interpret those operators, so use Keywords for
 exact FTS syntax. Results are passages/messages, not generated answers, and
 scores are similarity ordering rather than percentages. This browser feature is

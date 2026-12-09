@@ -147,10 +147,14 @@ cancelMeaning.addEventListener('click', () => {
   cancelSemantic();
   meaningGeneration += 1;
   meaningBusy = false;
+  searchMode.value = 'keywords';
+  searchMode.options[1].disabled = true;
+  searchMode.options[2].disabled = true;
   meaningStatus.textContent = 'Meaning setup canceled. Keywords remain available.';
   enableMeaning.disabled = false;
   cancelMeaning.hidden = true;
   meaningProgress.hidden = true;
+  window.dispatchEvent(new Event('search-mode-changed'));
 });
 
 searchMode.addEventListener('change', () => window.dispatchEvent(new Event('search-mode-changed')));

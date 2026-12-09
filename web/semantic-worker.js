@@ -5,6 +5,7 @@ import {
   normalizeVector,
   rankSemanticResults,
 } from './semantic-search.js';
+import { prepareModelChunks } from './semantic-chunking.js';
 
 // This worker is the only code path that can contact the public model host.
 // It receives synthetic/plain message text from the page and never uploads it.
@@ -47,63 +48,6 @@ function tokenCount(text) {
   return Number(ids?.data?.length || ids?.tolist?.()?.flat?.().length || 0);
 }
 
-function splitTokenSafe(text) {
-  const source = String(text || '');
-  if (tokenCount(source) <= SEMANTIC_MODEL.maxInputTokens) return [source];
-  const words = source.match(/\\S+\\s*/gu) || [source];
-  const parts = [];
-  let current = '';
-  for (const word of words) {
-    const candidate = current + word;
-    if (current && tokenCount(candidate) > SEMANTIC_MODEL.maxInputTokens) {
-      parts.push(current);
-      current = word;
-    } else {
-      current = candidate;
-    }
-  }
-  if (current) parts.push(current);
-  // A single unusually long token has no whitespace boundary. Split it by
-  // characters so it is never silently truncated by the model tokenizer.
-  return parts.flatMap((part) => {
-    if (tokenCount(part) <= SEMANTIC_MODEL.maxInputTokens) return [part];
-    const pieces = [];
-    for (let start = 0; start < part.length; start += 256) pieces.push(part.slice(start, start + 256));
-    return pieces.flatMap((piece) => splitTokenSafe(piece));
-  });
-}
-
-function prepareModelChunks(rawChunks) {
-  const prepared = [];
-  for (const rawChunk of rawChunks) {
-    let active = null;
-    const flush = () => {
-      if (active) prepared.push(active);
-      active = null;
-    };
-    for (const message of rawChunk.messages || []) {
-      const rendered = `${message.username || 'Unknown sender'}: ${message.message || ''}`;
-      for (const piece of splitTokenSafe(rendered)) {
-        const candidate = active ? `${active.text}\\n${piece}` : piece;
-        if (active && tokenCount(candidate) > SEMANTIC_MODEL.maxInputTokens) flush();
-        if (!active) {
-          active = {
-            chunk_id: `${rawChunk.chunk_id}:${prepared.length}`,
-            conversation_id: rawChunk.conversation_id,
-            message_ids: [],
-            messages: [],
-            text: '',
-          };
-        }
-        active.text = active.text ? `${active.text}\\n${piece}` : piece;
-        active.message_ids.push(message.message_id);
-        active.messages.push(message);
-      }
-    }
-    flush();
-  }
-  return prepared;
-}
 
 async function embed(text, id) {
   if (canceled(id)) throw new Error('Meaning index canceled');
@@ -138,7 +82,7 @@ async function loadModel(id) {
 async function buildIndex(id, messages) {
   const localGeneration = generation;
   const started = performance.now();
-  const nextChunks = prepareModelChunks(chunkMessages(messages));
+  const nextChunks = prepareModelChunks(chunkMessages(messages), tokenCount, SEMANTIC_MODEL.maxInputTokens);
   const nextVectors = [];
   for (let index = 0; index < nextChunks.length; index += 1) {
     if (localGeneration !== generation || canceled(id)) throw new Error('Meaning index canceled');

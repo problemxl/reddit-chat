@@ -8,6 +8,7 @@ import {
   rankSemanticResults,
   reciprocalRankFusion,
 } from '../web/semantic-search.js';
+import { prepareModelChunks, splitTokenSafe } from '../web/semantic-chunking.js';
 
 const message = (id, conversation_id, message, created_ts, username = 'synthetic-account') => ({
   message_id: id, conversation_id, message, created_ts, username,
@@ -31,6 +32,47 @@ test('preserves long message text across bounded chunks', () => {
   assert.equal(chunks.map((chunk) => chunk.messages[0].message).join('').length >= body.length, true);
 });
 
+test('splits many words at token boundaries without dropping whitespace', () => {
+  const source = '  alpha   beta\ngamma  delta epsilon   ';
+  const countTokens = (text) => (text.match(/\S+/gu) || []).length;
+  const parts = splitTokenSafe(source, countTokens, 2);
+
+  assert.ok(parts.length > 1);
+  assert.equal(parts.join(''), source);
+  assert.equal(parts.every((part) => countTokens(part) <= 2), true);
+  assert.equal(parts.some((part) => part.includes('\n')), true);
+});
+
+test('splits one huge token using the injected tokenizer budget', () => {
+  const source = 'x'.repeat(1001);
+  const countTokens = (text) => [...text].length;
+  const parts = splitTokenSafe(source, countTokens, 17);
+
+  assert.ok(parts.length > 1);
+  assert.equal(parts.join(''), source);
+  assert.equal(parts.every((part) => countTokens(part) <= 17), true);
+});
+
+test('model chunks budget usernames, message text, and separators together', () => {
+  const countTokens = (text) => [...String(text)].filter((character) => character !== ' ').length;
+  const rawChunks = [{
+    chunk_id: 'room:0',
+    conversation_id: 'room',
+    messages: [
+      message('one', 'room', 'alpha beta', 100, 'very-long-user'),
+      message('two', 'room', 'gamma', 101, 'bob'),
+    ],
+  }];
+  const prepared = prepareModelChunks(rawChunks, countTokens, 12);
+
+  assert.ok(prepared.length > 1);
+  assert.equal(prepared.every((chunk) => countTokens(chunk.text) <= 12), true);
+  assert.equal(prepared.flatMap((chunk) => chunk.messages).some((item) => item.message_id === 'one'), true);
+  assert.equal(prepared.flatMap((chunk) => chunk.messages).some((item) => item.message_id === 'two'), true);
+  assert.equal(prepared.map((chunk) => chunk.text).join(''), 'very-long-user: alpha beta\nbob: gamma');
+  assert.equal(prepared.every((chunk) => !chunk.text.includes('\\n')), true);
+});
+
 test('normalizes vectors and safely handles zero vectors', () => {
   const normalized = normalizeVector([3, 4]);
   assert.ok(Math.abs(normalized[0] - 0.6) < 0.00001);
@@ -51,6 +93,20 @@ test('ranks semantic results deterministically and applies message filters', () 
   assert.equal(data.match_count, 1);
   assert.equal(messageMatchesFilters(messages[0], { from: '1970-01-01', to: '1970-01-02' }), true);
   assert.equal(messageMatchesFilters(messages[0], { from: '1970-01-02' }), false);
+});
+
+test('filters semantic results per message even when a chunk contains other senders and dates', () => {
+  const messages = [
+    message('in-filter', 1, 'allowed context', 100, 'alice'),
+    message('wrong-sender', 1, 'dominant matching context', 101, 'bob'),
+    message('wrong-date', 1, 'another matching context', 100000000, 'alice'),
+  ];
+  const chunks = chunkMessages(messages, { maxChars: 1000, maxMessages: 4, maxGapSeconds: 100000000 });
+  const data = rankSemanticResults(chunks, [[1, 0]], [1, 0], { username: 'alice', from: '1970-01-01', to: '1970-01-02' });
+
+  assert.deepEqual(data.results.map((result) => result.message_id), ['in-filter']);
+  assert.equal(data.results[0].matching_passage.includes('dominant matching context'), true);
+  assert.equal(data.results[0].matching_passage.includes('another matching context'), true);
 });
 
 test('reciprocal rank fusion deduplicates and paginates without combining scores', () => {
