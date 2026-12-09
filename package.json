@@ -9,6 +9,7 @@
   "scripts": {
     "build:static": "node scripts/build-static.mjs",
     "benchmark:browser-import": "npm run build:static && node scripts/benchmark-browser-import.mjs",
+    "benchmark:semantic": "npm run build:static && node scripts/benchmark-semantic.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:python": "python3 -m unittest discover -s tests"
   },
@@ -17,6 +18,7 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
+    "@huggingface/transformers": "3.8.1",
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "fflate": "0.8.4"
   },

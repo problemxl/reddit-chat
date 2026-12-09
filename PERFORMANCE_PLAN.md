@@ -82,3 +82,37 @@ ZIP decompression, SQLite indexing, and DOM readiness still vary significantly b
 browser/device; first-load WASM initialization is reported separately in worker
 stats but is not part of the raw file-read target; and the benchmark fixture is
 neutral synthetic data only.
+
+## Optional semantic benchmark (synthetic, 2026-12-09; rerun after token-safety fix)
+
+Run `npm run benchmark:semantic` only when network/model weights are available;
+it is not part of the default test suite. The script now explicitly checks that
+no model request occurs before the **Enable meaning search** click, requires the
+meaning index to become ready, and performs an actual paraphrase retrieval
+assertion (`waterway` → `synthetic-river`) with no lexical overlap in the
+query. It also reports fixture counts, cache-state wording, timings, model
+request URLs, and verifies that neither archive text nor query text appears in a
+request body.
+
+The benchmark fixture is deliberately only 2 messages in 2 conversations, using
+neutral synthetic text in an in-memory CSV. It is therefore not representative
+of a whole archive and must not be compared with the 50,000-message import
+benchmark above. The latest fresh Chromium 1243 headless / Node 22 run produced
+67 ms import, 2,829 ms model load plus session-only indexing, and a 542 ms
+`waterway` query; `waterway` ranked `synthetic-river` first. These are one small-fixture runtime
+observations; the model cache was not assumed warm and no cache API state was
+recorded. Rerun the real script and replace these numbers only with its emitted
+JSON when reviewing a PR. It observed eight model-file GET requests, including
+one public object-storage redirect, and no request bodies.
+
+The model is `Xenova/all-MiniLM-L6-v2`, revision
+`751bff37182d3f1213fa05d7196b954e230abad9`, q8 ONNX, Apache-2.0. The reviewed q8
+weight file is 22,972,370 bytes (~23 MB), plus tokenizer/config files. The
+harness captures model requests and checks that no request body contains fixture
+or query text; requests should be public Hugging Face model files and any
+observed public object-storage redirect. This does not prove universal semantic
+relevance or whole-archive timing. Mixedbread's `mxbai-embed-xsmall-v1` was
+researched but is not used: its card does not explicitly document Transformers.js
+support, and its tokenizer configuration has a 512-token model-max-length
+despite a larger model config; MiniLM is the stable supported choice for this
+feature.

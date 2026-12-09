@@ -358,6 +358,14 @@ self.addEventListener('message', async (event) => {
     if (type === 'clear') {
       resetDatabase(); response(id, true, stats()); return;
     }
+    if (type === 'semanticSnapshot') {
+      const snapshot = rows(`SELECT m.message_id, m.conversation_id, c.display_name AS conversation_name,
+                                   m.username, m.message, m.created_at, m.created_ts, m.subreddit
+                            FROM messages m JOIN conversations c ON c.conversation_id = m.conversation_id
+                            ORDER BY m.conversation_id, m.created_ts, m.message_id`);
+      response(id, true, snapshot);
+      return;
+    }
     if (type === 'import') {
       const files = event.data.files.map((file) => ({ name: file.name, bytes: new Uint8Array(file.bytes) }));
       self.postMessage({ id, type: 'progress', stage: 'parse', progress: 20 });

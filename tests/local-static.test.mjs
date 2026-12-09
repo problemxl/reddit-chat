@@ -83,6 +83,9 @@ test('static entry points allow only the intended image host in CSP', async () =
     assert.doesNotMatch(html, /img-src[^>]*\shttps:\s/s, 'CSP must not use a broad HTTPS image source');
     assert.match(html, /connect-src 'self'/);
   }
+  const staticHtml = await readFile(join(process.cwd(), 'web/static.html'), 'utf8');
+  assert.match(staticHtml, /connect-src 'self' https:\/\/huggingface\.co https:\/\/us\.aws\.cdn\.hf\.co/);
+  assert.match(staticHtml, /worker-src 'self'/);
 });
 
 // Keep this assertion close to the parser tests so changing a limit remains an
