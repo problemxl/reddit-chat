@@ -31,8 +31,10 @@ jobs:
           cp dist/index.html _pages/index.html
           cp dist/style.css _pages/style.css
           cp dist/link-library.css _pages/link-library.css
+          cp dist/reddit-data.css _pages/reddit-data.css
           cp dist/static-main.js _pages/static-main.js
           cp dist/local-worker.js _pages/local-worker.js
+          cp dist/reddit-data-worker.js _pages/reddit-data-worker.js
           cp dist/semantic-worker.js _pages/semantic-worker.js
           cp -r dist/transformers _pages/transformers
           cp dist/transformers-LICENSE.txt _pages/transformers-LICENSE.txt
