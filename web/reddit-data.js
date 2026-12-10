@@ -226,6 +226,8 @@ export function projectRedditRecord(record, category) {
   const url = safeURL(textField(record, ['url']));
   const permalink = safeURL(textField(record, ['permalink']));
   const explicitLink = safeURL(textField(record, ['link', 'href']));
+  const threadId = textField(record, ['thread_id', 'threadId']);
+  const gildings = textField(record, ['gildings']);
   const links = uniqueStrings([explicitLink, permalink, url]);
 
   return {
@@ -245,6 +247,8 @@ export function projectRedditRecord(record, category) {
     subreddit,
     sender,
     recipient,
+    thread_id: threadId,
+    gildings,
     url,
     permalink,
     link: explicitLink || permalink || url || null,
@@ -367,6 +371,11 @@ function recordText(record) {
     record?.body,
     record?.message,
     record?.content,
+    record?.permalink,
+    record?.url,
+    record?.subreddit,
+    record?.sender,
+    record?.recipient,
   ]).join('\n\n');
 }
 

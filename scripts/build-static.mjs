@@ -35,5 +35,10 @@ const common = { bundle: true, format: 'esm', target: 'es2022', sourcemap: false
 await build({ ...common, entryPoints: [join(root, 'web/static-main.js')], outfile: join(dist, 'static-main.js') });
 await build({ ...common, entryPoints: [join(root, 'web/local-worker.js')], outfile: join(dist, 'local-worker.js') });
 await build({ ...common, entryPoints: [join(root, 'web/reddit-data-worker.js')], outfile: join(dist, 'reddit-data-worker.js') });
+await build({
+  ...common,
+  entryPoints: [join(root, 'web/reddit-data-import-worker.js')],
+  outfile: join(dist, 'reddit-data-import-worker.js'),
+});
 await build({ ...common, entryPoints: [join(root, 'web/semantic-worker.js')], outfile: join(dist, 'semantic-worker.js') });
 console.log(`Built static browser app in ${dist}`);

@@ -84,6 +84,9 @@ test('projects every category with strict field projection and safe URL policy',
   const pm = imported.records.find((record) => record.category === 'messages_archive');
   assert.equal(pm.sender, 'synthetic-from');
   assert.equal(pm.recipient, 'synthetic-to');
+  assert.equal(pm.thread_id, 'thread-1');
+  const modelRecord = buildRedditDataModel(imported.records).categories.messages_archive[0];
+  assert.equal(modelRecord.thread_id, 'thread-1');
   assert.equal(pm.ip, undefined);
   assert.equal(pm.email, undefined);
   assert.ok(imported.counts.posts === 1 && imported.counts.messages_archive === 1);

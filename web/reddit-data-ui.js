@@ -18,6 +18,7 @@ const CATEGORY_LABELS = Object.freeze({
 });
 
 const state = {
+  previousHash: '#/search',
   open: false,
   files: [],
   category: 'all',
@@ -81,6 +82,7 @@ function setStatus(message) {
 }
 
 function setPanelVisibility(visible) {
+  if (visible && !window.location.hash.startsWith('#/reddit-data')) state.previousHash = window.location.hash || '#/search';
   state.open = visible;
   elements.panel.hidden = !visible;
   elements.searchView.hidden = visible;
@@ -94,8 +96,8 @@ function closePanel() {
   elements.panel.hidden = true;
   elements.openButton.setAttribute('aria-expanded', 'false');
   elements.searchView.hidden = false;
-  elements.conversationView.hidden = true;
-  if (window.location.hash !== '#/search') window.location.hash = '#/search';
+  elements.conversationView.hidden = state.previousHash.startsWith('#/conversation/');
+  if (window.location.hash.startsWith('#/reddit-data')) window.history.replaceState(null, '', state.previousHash);
 }
 
 function renderTabs() {
@@ -405,6 +407,7 @@ function bind() {
   elements.clearButton.addEventListener('click', clearData);
   elements.openButton.addEventListener('click', () => {
     setPanelVisibility(true);
+    elements.panel.hidden = false;
     window.dispatchEvent(new Event('reddit-data-open'));
     refreshStats();
     runQuery();
@@ -425,18 +428,25 @@ function bind() {
   });
   window.addEventListener('local-data-changed', () => {
     // Chat replacement is intentionally independent; no explorer data is
-    // cleared or indexed as a side effect of chat import/clear. Close only to
-    // let the chat controller restore its own view; the separate model stays.
-    if (state.open) closePanel();
+    // cleared or indexed as a side effect of chat import/clear. Keep this
+    // utility visible if it was already open.
+    if (state.open) {
+      elements.searchView.hidden = true;
+      elements.conversationView.hidden = true;
+      elements.linkPanel.hidden = true;
+    }
     refreshStats();
   });
   window.addEventListener('link-library-open', () => {
-    if (state.open) closePanel();
+    if (!state.open) return;
+    state.open = false;
+    elements.panel.hidden = true;
+    elements.openButton.setAttribute('aria-expanded', 'false');
   });
   window.addEventListener('hashchange', () => {
     if (window.location.hash.startsWith('#/reddit-data')) {
       if (!state.open) elements.openButton.click();
-    } else if (state.open) closePanel();
+    } else if (state.open && window.location.hash !== '#/search') closePanel();
   });
 }
 

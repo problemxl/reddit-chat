@@ -716,12 +716,8 @@ export function parseRedditDataFiles(files, options = {}) {
         }
       }
     } else if (isCsvFilename(filename)) {
-      const shortName = basename(filename);
+      if (!isSafeArchivePath(filename)) throw new RedditDataImportError(`${filename}: unsafe file path`);
       const category = classifyRedditFilename(filename);
-      if (!isSafeArchivePath(filename)
-        && (FILENAME_PATTERN.test(shortName) || shortName.toLowerCase() === STATISTICS_FILENAME)) {
-        throw new RedditDataImportError(`${filename}: unsafe file path`);
-      }
       if (category) {
         addStandaloneBytes(bytes, filename);
         addCsv(category, bytes, filename);

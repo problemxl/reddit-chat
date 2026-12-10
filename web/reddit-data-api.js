@@ -1,6 +1,8 @@
 let worker;
+let importWorker;
 let nextRequestId = 1;
 const pending = new Map();
+const pendingImports = new Map();
 const activeRequests = new Set();
 
 function handleMessage(message) {
@@ -33,6 +35,31 @@ function getWorker() {
     worker = undefined;
   });
   return worker;
+}
+
+function getImportWorker() {
+  if (importWorker) return importWorker;
+  importWorker = new Worker('./reddit-data-import-worker.js', { type: 'module' });
+  importWorker.addEventListener('message', (event) => {
+    const message = event.data || {};
+    const importRequest = pendingImports.get(message.id);
+    if (!importRequest) return;
+    pendingImports.delete(message.id);
+    if (!message.ok) {
+      importRequest.reject(new Error(message.error || 'Reddit data import failed'));
+      return;
+    }
+    importRequest.onProgress?.('parse', 100, `Parsed ${message.data?.records?.length || 0} Reddit records.`);
+    request('importParsed', { parsed: message.data })
+      .then(importRequest.resolve, importRequest.reject);
+  });
+  importWorker.addEventListener('error', (event) => {
+    const error = new Error(event.message || 'Reddit data import worker stopped');
+    for (const request of pendingImports.values()) request.reject(error);
+    pendingImports.clear();
+    importWorker = undefined;
+  });
+  return importWorker;
 }
 
 function request(type, payload = {}, transfer = [], onProgress = null, onRequestId = null) {
@@ -71,7 +98,7 @@ export function redditDataApi(type, payload = {}, onProgress = null) {
  * Import ZIP/CSV bytes into a replacement, session-only Reddit data model.
  * Buffers are transferred to the worker and therefore are detached locally.
  */
-export async function importRedditData(files, options = {}, onProgress = null) {
+export function importRedditData(files, options = {}, onProgress = null) {
   const transferable = [];
   const payloadFiles = [];
   for (const file of files || []) {
@@ -82,7 +109,16 @@ export async function importRedditData(files, options = {}, onProgress = null) {
     payloadFiles.push({ name: file?.name || 'selected file', bytes: buffer });
     transferable.push(buffer);
   }
-  return request('import', { files: payloadFiles, options }, transferable, onProgress);
+  const id = nextRequestId++;
+  return new Promise((resolve, reject) => {
+    pendingImports.set(id, { resolve, reject, onProgress });
+    try {
+      getImportWorker().postMessage({ id, files: payloadFiles, options }, transferable);
+    } catch (error) {
+      pendingImports.delete(id);
+      reject(error);
+    }
+  });
 }
 
 export function clearRedditData() {
@@ -109,6 +145,17 @@ export function redditDataStats() {
 }
 
 export function cancelRedditData(requestId = 0) {
+  if (requestId && pendingImports.has(requestId)) {
+    pendingImports.get(requestId).reject(new Error('Reddit data operation canceled'));
+    pendingImports.delete(requestId);
+    return;
+  }
+  if (importWorker) {
+    for (const request of pendingImports.values()) request.reject(new Error('Reddit data operation canceled'));
+    pendingImports.clear();
+    importWorker.terminate();
+    importWorker = undefined;
+  }
   if (!worker) return;
   const ids = requestId ? [requestId] : [...activeRequests];
   for (const id of ids) worker.postMessage({ id, type: 'cancel' });

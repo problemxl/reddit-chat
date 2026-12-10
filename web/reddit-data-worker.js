@@ -1,4 +1,3 @@
-import { parseRedditDataFiles } from './reddit-data-import.js';
 import {
   REDDIT_CATEGORIES,
   buildRedditDataModel,
@@ -83,20 +82,14 @@ function enqueue(id, operationGeneration, operation) {
   return run;
 }
 
-async function importData(id, data, operationGeneration) {
+async function importRecords(id, data, operationGeneration) {
   ensureActive(id, operationGeneration);
-  progress(id, 'parse', 0, 'Parsing Reddit export files locally…');
-  const files = (data?.files || []).map((file) => ({
-    name: file?.name || 'selected file',
-    bytes: new Uint8Array(file?.bytes || new ArrayBuffer(0)),
-  }));
-  const parsed = parseRedditDataFiles(files, data?.options || {});
-  ensureActive(id, operationGeneration);
-  progress(id, 'parse', 100, `Parsed ${parsed.records.length} Reddit records.`);
+  progress(id, 'index', 0, 'Building the Reddit data index locally…');
 
   // Construct both candidates before changing the live snapshot.  A failed
   // import, or one invalidated by a newer request, leaves the old model intact.
-  const candidateRecords = parsed.records.slice();
+  const parsed = data?.parsed || {};
+  const candidateRecords = Array.isArray(parsed.records) ? parsed.records.slice() : [];
   const candidateModel = buildRedditDataModel(candidateRecords);
   ensureActive(id, operationGeneration);
   records = candidateModel.records;
@@ -150,11 +143,12 @@ self.addEventListener('message', (event) => {
     return;
   }
 
-  if (type === 'import') {
-    // A replacement invalidates queued queries and imports immediately.  The
-    // candidate is committed only if this generation is still current.
+  if (type === 'importParsed') {
+    // Parsing runs in a separate disposable worker. This worker only commits
+    // the already-parsed candidate, so canceling parsing cannot replace the
+    // previous snapshot.
     const operationGeneration = ++generation;
-    runRequest(id, operationGeneration, (activeGeneration) => importData(id, data, activeGeneration));
+    runRequest(id, operationGeneration, (activeGeneration) => importRecords(id, data, activeGeneration));
     return;
   }
 
