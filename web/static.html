@@ -9,6 +9,7 @@
   <title>Reddit Chat Search</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./link-library.css">
+  <link rel="stylesheet" href="./reddit-data.css">
 </head>
 <body class="min-h-screen bg-zinc-950 text-zinc-100 antialiased">
   <header class="site-header">
@@ -42,6 +43,7 @@
       <button id="import-archive" class="search-button" type="button" disabled>Import archive</button>
       <button id="clear-archive" class="secondary-button" type="button">Clear archive</button>
       <button id="open-link-library" class="secondary-button" type="button" aria-expanded="false">Links &amp; Media</button>
+      <button id="open-reddit-data" class="secondary-button" type="button" aria-expanded="false">Reddit data</button>
     </div>
     <p id="import-selection" class="import-selection" aria-live="polite">No files selected.</p>
     <progress id="import-progress" max="100" value="0" hidden></progress>
@@ -139,6 +141,72 @@
       <div id="link-library-list" class="link-library-list" aria-live="polite"></div>
       <div id="link-library-empty" class="empty-state" hidden><h3>No links match</h3><p>Try clearing one of the filters.</p></div>
       <button id="link-library-load-more" class="load-more secondary-button" type="button" hidden>Load more</button>
+    </section>
+
+    <section id="reddit-data-panel" class="reddit-data-panel" aria-labelledby="reddit-data-heading" hidden>
+      <div class="reddit-data-toolbar">
+        <button id="close-reddit-data" class="secondary-button" type="button">← Back to search</button>
+        <div>
+          <p class="eyebrow">Archive utility</p>
+          <h2 id="reddit-data-heading">Reddit data explorer</h2>
+          <p id="reddit-data-status" class="reddit-data-status" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="reddit-data-import" aria-label="Import Reddit data">
+        <div class="reddit-data-import-controls">
+          <label class="secondary-button file-picker" for="reddit-data-input">Choose Reddit export</label>
+          <input id="reddit-data-input" class="sr-only" type="file" accept=".zip,.csv" multiple>
+          <button id="reddit-data-import" class="search-button" type="button" disabled>Import Reddit data</button>
+          <button id="cancel-reddit-data" class="secondary-button" type="button" hidden>Cancel import</button>
+          <button id="clear-reddit-data" class="secondary-button" type="button">Clear Reddit data</button>
+        </div>
+        <p id="reddit-data-selection" class="reddit-data-selection" aria-live="polite">No Reddit data files selected.</p>
+        <progress id="reddit-data-progress" max="100" value="0" hidden></progress>
+      </div>
+
+      <div id="reddit-data-tabs" class="reddit-data-tabs" role="group" aria-label="Reddit data categories"></div>
+      <div class="reddit-data-controls" aria-label="Reddit data filters">
+        <label class="filter-control reddit-data-query-control">
+          <span>Search data</span>
+          <input id="reddit-data-search" type="search" autocomplete="off" placeholder="Search titles, bodies, and subjects…">
+        </label>
+        <label class="filter-control">
+          <span>Subreddit</span>
+          <input id="reddit-data-subreddit" type="search" autocomplete="off" placeholder="Filter subreddit…">
+        </label>
+        <label class="filter-control">
+          <span>Sender</span>
+          <input id="reddit-data-sender" type="search" autocomplete="off" placeholder="Filter sender…">
+        </label>
+        <label class="filter-control">
+          <span>Recipient</span>
+          <input id="reddit-data-recipient" type="search" autocomplete="off" placeholder="Filter recipient…">
+        </label>
+        <label class="filter-control date-control">
+          <span>From</span>
+          <input id="reddit-data-from" type="date" aria-label="Filter Reddit data from date">
+        </label>
+        <label class="filter-control date-control">
+          <span>To</span>
+          <input id="reddit-data-to" type="date" aria-label="Filter Reddit data to date">
+        </label>
+        <label class="filter-control">
+          <span>Sort</span>
+          <select id="reddit-data-sort" aria-label="Sort Reddit data">
+            <option value="newest">Newest</option>
+            <option value="oldest">Oldest</option>
+          </select>
+        </label>
+        <button id="reset-reddit-data-filters" class="secondary-button" type="button">Reset filters</button>
+      </div>
+      <p id="reddit-data-count" class="result-count" role="status" aria-live="polite"></p>
+      <div id="reddit-data-list" class="reddit-data-list" aria-live="polite"></div>
+      <div id="reddit-data-empty" class="empty-state" hidden>
+        <h3 id="reddit-data-empty-heading">No supported Reddit data found</h3>
+        <p id="reddit-data-empty-text">Choose a Reddit export ZIP or one of the supported CSV files above.</p>
+      </div>
+      <button id="reddit-data-load-more" class="load-more secondary-button" type="button" hidden>Load more</button>
     </section>
 
     <section id="search-view" aria-labelledby="results-heading">

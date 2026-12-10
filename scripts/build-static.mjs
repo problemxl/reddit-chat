@@ -22,6 +22,7 @@ await mkdir(dist, { recursive: true });
 await copyFile(join(root, 'web/static.html'), join(dist, 'index.html'));
 await copyFile(join(root, 'web/style.css'), join(dist, 'style.css'));
 await copyFile(join(root, 'web/link-library.css'), join(dist, 'link-library.css'));
+await copyFile(join(root, 'web/reddit-data.css'), join(dist, 'reddit-data.css'));
 await cp(join(sqlitePackage, 'dist/sqlite3.wasm'), join(dist, 'sqlite3.wasm'));
 await cp(join(root, 'node_modules/fflate/LICENSE'), join(dist, 'fflate-LICENSE'));
 await mkdir(join(dist, 'transformers'), { recursive: true });
@@ -33,5 +34,11 @@ await writeFile(join(dist, 'onnxruntime-web-LICENSE.txt'), `onnxruntime-web (bun
 const common = { bundle: true, format: 'esm', target: 'es2022', sourcemap: false, legalComments: 'inline' };
 await build({ ...common, entryPoints: [join(root, 'web/static-main.js')], outfile: join(dist, 'static-main.js') });
 await build({ ...common, entryPoints: [join(root, 'web/local-worker.js')], outfile: join(dist, 'local-worker.js') });
+await build({ ...common, entryPoints: [join(root, 'web/reddit-data-worker.js')], outfile: join(dist, 'reddit-data-worker.js') });
+await build({
+  ...common,
+  entryPoints: [join(root, 'web/reddit-data-import-worker.js')],
+  outfile: join(dist, 'reddit-data-import-worker.js'),
+});
 await build({ ...common, entryPoints: [join(root, 'web/semantic-worker.js')], outfile: join(dist, 'semantic-worker.js') });
 console.log(`Built static browser app in ${dist}`);

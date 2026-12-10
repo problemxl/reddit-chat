@@ -54,10 +54,11 @@ python3 serve.py --db data/fixture/chat.db --port 8971 --no-browser
 
 ## What it ingests
 
-`chat_history*.csv` files (including split parts like `chat_history_1.csv`)
-from the export ZIP or folder: message id, timestamps, sender, body,
-channel, subreddit, conversation type. Old-style private messages
-(`messages_archive.csv`), posts, and comments are not ingested.
+The Python-backed chat archive ingests only `chat_history*.csv` files
+(including split parts like `chat_history_1.csv`): message id, timestamps,
+sender, body, channel, subreddit, and conversation type. Old-style private
+messages (`messages_archive.csv`), posts, comments, and saved links are not
+part of that chat database.
 
 ## Architecture
 
@@ -134,6 +135,47 @@ sender, inclusive date range, and text/media type. URL, domain, and recent
 sorts are paginated so opening the utility does not render the entire index at
 once. Opening a source jumps back to its message; links are opened separately
 and media previews remain click-to-load.
+
+### Reddit data explorer
+
+The static browser entry point also has a separate **Reddit data** panel. It
+has its own in-memory worker and file picker; importing or clearing it never
+changes the chat archive, and chat import never indexes these files. It accepts
+a Reddit export ZIP or individual files with these exact basenames (numbered
+parts are accepted): `posts.csv`, `comments.csv`, `saved_posts.csv`,
+`saved_comments.csv`, and `messages_archive.csv`. `statistics.csv` is optional
+and only its account-name value is considered. ZIP members may be nested under
+a normal project/account directory, but traversal, absolute/path-trick names,
+encrypted archives, corrupt archives, and unsafe decompression sizes are
+rejected. Other export files, including IP logs, preferences, financial data,
+and unrelated CSVs, are ignored rather than imported.
+
+The five category tabs are Posts, Comments, Saved posts, Saved comments, and
+Private messages. Search spans all categories or the selected category and
+supports subreddit, date, and optional sender/recipient filters. Results are
+sorted chronologically with unknown dates last and rendered in pages of 50 in a
+dedicated worker. Old `messages_archive.csv` rows are displayed as private
+messages and are deliberately not merged with current `chat_history*.csv`
+chats. Saved exports are link inventories only: the explorer retains an ID and
+safe permalink, never invents or recovers saved post/comment text or dates.
+
+Before storage, the importer performs a strict per-category field projection:
+posts retain ID, permalink, date, subreddit, title, content URL, body, and
+export gildings; comments retain ID, permalink, date, subreddit, and body;
+saved rows retain only ID and permalink; private messages retain ID,
+permalink, thread, date, from, to, subject, and body. IP, email, and unknown
+columns are dropped even when they appear in a supported CSV header. Links are
+plain text or explicit HTTP(S) anchors only; credentials, `javascript:`,
+`data:`, relative URLs, images, avatars, and metadata fetches are rejected or
+never requested. Imported values are rendered with text-only DOM APIs.
+
+Safety limits are enforced in the worker: 256 MiB selected input, 1,024 ZIP
+members across the import, 512 MiB declared/actual decompressed data, 128 MiB
+per member, one million data rows, and 4 MiB per UTF-8 field. The replacement
+is atomic: a failed or canceled replacement leaves the prior Reddit data
+snapshot available. Data is memory-only and disappears on reload or the
+separate **Clear Reddit data** action. No upload, Reddit/API request, external
+metadata lookup, or new inference is performed by this utility.
 
 ### Private exports
 
