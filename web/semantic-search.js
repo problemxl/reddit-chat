@@ -1,14 +1,36 @@
 // Pure semantic-search data operations. No model/runtime or browser APIs live here so
 // chunking, filtering, cosine ranking, and hybrid fusion stay deterministic and testable.
 
-export const SEMANTIC_MODEL = Object.freeze({
+const SEMANTIC_MODEL_COMMON = Object.freeze({
   id: 'Xenova/all-MiniLM-L6-v2',
   revision: '751bff37182d3f1213fa05d7196b954e230abad9',
-  dtype: 'q8',
   dimensions: 384,
   maxInputTokens: 256,
-  maxWeightBytes: 22972370,
   license: 'Apache-2.0',
+});
+
+// The q8 asset is the default and remains the only model downloaded by the
+// normal WASM/auto path. The fp16 asset is deliberately separate: selecting
+// explicit WebGPU is the user's consent to its additional download.
+export const SEMANTIC_MODEL = Object.freeze({
+  ...SEMANTIC_MODEL_COMMON,
+  dtype: 'q8',
+  device: 'wasm',
+  maxWeightBytes: 22972370,
+});
+
+export const SEMANTIC_GPU_Q8_MODEL = Object.freeze({
+  ...SEMANTIC_MODEL_COMMON,
+  dtype: 'q8',
+  device: 'webgpu',
+  maxWeightBytes: 22972370,
+});
+
+export const SEMANTIC_GPU_MODEL = Object.freeze({
+  ...SEMANTIC_MODEL_COMMON,
+  dtype: 'fp16',
+  device: 'webgpu',
+  maxWeightBytes: 45297825,
 });
 
 export const DEFAULT_CHUNK_OPTIONS = Object.freeze({
@@ -75,6 +97,7 @@ export function chunkMessages(messages, options = {}) {
       conversation_id: sourceMessages[0].conversation_id,
       message_ids: sourceMessages.map((message) => message.message_id),
       messages: sourceMessages,
+      parts: current.map(({ message, text }) => ({ message, text })),
       text: chunkText(current),
     });
     current = [];
@@ -84,7 +107,7 @@ export function chunkMessages(messages, options = {}) {
   for (const original of messages || []) {
     const message = { ...original, message: String(original.message ?? '') };
     const fragments = splitLongMessage(message, maxChars);
-    for (const text of fragments) {
+    for (const [fragmentIndex, text] of fragments.entries()) {
       const renderedLength = String(message.username || 'Unknown sender').length + text.length + 2;
       const gap = previousMessage && Number.isFinite(messageTime(previousMessage)) && Number.isFinite(messageTime(message))
         ? Math.abs(messageTime(message) - messageTime(previousMessage))
@@ -101,7 +124,7 @@ export function chunkMessages(messages, options = {}) {
       previousMessage = message;
       // A long message's subsequent fragments must not be joined to the next
       // message as if they were adjacent independent messages.
-      if (fragments.length > 1 && text !== fragments.at(-1)) flush();
+      if (fragmentIndex < fragments.length - 1) flush();
     }
   }
   flush();

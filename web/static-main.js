@@ -5,6 +5,9 @@ import { initLinkLibrary } from './link-library-ui.js';
 
 window.__localApi = (path, params) => localApi(path, params);
 window.__semanticQuery = semanticQuery;
+window.__semanticLoad = semanticLoad;
+window.__semanticIndex = semanticIndex;
+window.__semanticSnapshot = semanticSnapshot;
 window.__reciprocalRankFusion = (await import('./semantic-search.js')).reciprocalRankFusion;
 await import('./app.js');
 initLinkLibrary({ getSnapshot: semanticSnapshot });
@@ -19,6 +22,8 @@ const enableMeaning = document.getElementById('enable-meaning');
 const cancelMeaning = document.getElementById('cancel-meaning');
 const meaningProgress = document.getElementById('meaning-progress');
 const meaningStatus = document.getElementById('meaning-status');
+const meaningBackend = document.getElementById('meaning-backend');
+const meaningBackendStatus = document.getElementById('meaning-backend-status');
 const searchMode = document.getElementById('search-mode');
 let selectedFiles = [];
 let meaningGeneration = 0;
@@ -67,6 +72,7 @@ importButton.addEventListener('click', async () => {
     searchMode.options[1].disabled = true;
     searchMode.options[2].disabled = true;
     meaningStatus.textContent = 'Meaning index is not built for this replacement archive.';
+    meaningBackendStatus.textContent = 'Backend is not selected until meaning search is enabled.';
     status.textContent = `Imported ${new Intl.NumberFormat().format(stats.messages)} messages in memory · read ${Math.round(timings.read_ms ?? readMs)} ms · parse ${Math.round(timings.parse_ms ?? 0)} ms · index ${Math.round(timings.index_ms ?? 0)} ms.`;
     window.dispatchEvent(new Event('local-data-changed'));
   } catch (error) {
@@ -95,6 +101,7 @@ clearButton.addEventListener('click', async () => {
     searchMode.options[1].disabled = true;
     searchMode.options[2].disabled = true;
     meaningStatus.textContent = '';
+    meaningBackendStatus.textContent = 'Backend is not selected until meaning search is enabled.';
     window.dispatchEvent(new Event('local-data-changed'));
     if (!stats) status.textContent = 'Archive cleared from this browser session.';
   } catch (error) {
@@ -114,14 +121,22 @@ enableMeaning.addEventListener('click', async () => {
   meaningProgress.value = 0;
   meaningStatus.textContent = 'Starting local model…';
   try {
-    await semanticLoad((stage, value, detail) => {
+    const modelStarted = performance.now();
+    const modelStats = await semanticLoad((stage, value, detail) => {
       if (generation !== meaningGeneration) return;
       meaningProgress.value = Math.round(value || 0);
       meaningStatus.textContent = detail || (stage === 'model' ? 'Downloading model files…' : 'Preparing meaning search…');
-    });
+    }, meaningBackend.value);
     if (generation !== meaningGeneration) return;
+    const backend = modelStats?.selected || 'wasm';
+    const adapter = modelStats?.adapter;
+    meaningBackendStatus.textContent = modelStats?.fallback_reason
+      ? `Selected ${backend.toUpperCase()} after fallback: ${modelStats.fallback_reason}`
+      : `Selected ${backend.toUpperCase()} · smoke ${Math.round(modelStats?.smoke_ms || 0)} ms${adapter?.hardwareClaim ? ` · ${adapter.hardwareClaim}` : ''}`;
+    const snapshotStarted = performance.now();
     const snapshot = await semanticSnapshot();
-    await semanticIndex(snapshot, (_, value, detail) => {
+    const snapshotMs = Math.round(performance.now() - snapshotStarted);
+    const indexStats = await semanticIndex(snapshot, (_, value, detail) => {
       if (generation !== meaningGeneration) return;
       meaningProgress.value = Math.round(value || 0);
       meaningStatus.textContent = detail || 'Building a session-only meaning index…';
@@ -131,10 +146,28 @@ enableMeaning.addEventListener('click', async () => {
     searchMode.options[2].disabled = false;
     searchMode.value = 'meaning';
     meaningProgress.value = 100;
-    meaningStatus.textContent = 'Meaning index ready. Messages and vectors remain in this session.';
+    window.__semanticBenchmark = {
+      model: { ...modelStats, wall_ms: Math.round(performance.now() - modelStarted) },
+      backend: indexStats?.backend || modelStats?.selected || 'wasm',
+      snapshot_ms: snapshotMs,
+      index: indexStats,
+    };
+    if (indexStats?.backend) {
+      const selected = String(indexStats.backend.selected || backend).toUpperCase();
+      const fallback = indexStats.backend.fallback_reason;
+      meaningBackendStatus.textContent = fallback
+        ? `Selected ${selected} after fallback: ${fallback}`
+        : `Selected ${selected} · smoke ${Math.round(indexStats.backend.smoke_ms || modelStats?.smoke_ms || 0)} ms${indexStats.backend.adapter?.hardwareClaim ? ` · ${indexStats.backend.adapter.hardwareClaim}` : ''}`;
+    }
+    const indexTimings = indexStats?.timings || {};
+    const indexCounts = indexStats?.counts || {};
+    meaningStatus.textContent = `Meaning index ready: ${indexStats?.chunks || 0} passages · ${Math.round(indexTimings.embedding_ms || 0)} ms embedding · ${indexCounts.embedding_batches || 0} batches${indexCounts.duplicate_chunks ? ` · reused ${indexCounts.duplicate_chunks} duplicate passages` : ''}. Messages and vectors remain in this session.`;
     window.dispatchEvent(new Event('search-mode-changed'));
   } catch (error) {
-    if (generation === meaningGeneration) meaningStatus.textContent = `Meaning search unavailable: ${error.message}. Keywords remain available.`;
+    if (generation === meaningGeneration) {
+      meaningBackendStatus.textContent = `Meaning backend unavailable; keywords remain available (${error.message}).`;
+      meaningStatus.textContent = `Meaning search unavailable: ${error.message}. Keywords remain available.`;
+    }
   } finally {
     if (generation === meaningGeneration) {
       meaningBusy = false;
@@ -157,6 +190,10 @@ cancelMeaning.addEventListener('click', () => {
   cancelMeaning.hidden = true;
   meaningProgress.hidden = true;
   window.dispatchEvent(new Event('search-mode-changed'));
+});
+
+meaningBackend.addEventListener('change', () => {
+  meaningBackendStatus.textContent = `Next setup will request ${meaningBackend.options[meaningBackend.selectedIndex]?.textContent || meaningBackend.value}. No model is downloaded until you enable meaning search.`;
 });
 
 searchMode.addEventListener('change', () => window.dispatchEvent(new Event('search-mode-changed')));

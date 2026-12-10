@@ -35,22 +35,41 @@ async function startServer() {
   return server;
 }
 
-async function makePage(browser, { delayed = false } = {}) {
+async function makePage(browser, { delayed = false, backendSetupFailure = false, backendUnavailable = false } = {}) {
   const page = await browser.newPage();
-  await page.addInitScript(({ delayed: isDelayed }) => {
+  await page.addInitScript(({ delayed: isDelayed, backendSetupFailure: setupFailure, backendUnavailable: unavailable }) => {
     const NativeWorker = window.Worker;
     class MockSemanticWorker extends EventTarget {
       constructor() {
         super();
         this.delayed = isDelayed;
+        this.backendSetupFailure = setupFailure;
+        this.backendUnavailable = unavailable;
+        this.indexRequestId = 0;
+        this.loadMessages = [];
+        this.cancelled = new Set();
+        window.__semanticMock = this;
       }
 
       postMessage(message) {
         const reply = (payload, delay = 0) => window.setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: payload })), delay);
+        if (message.type === 'cancel') {
+          this.cancelled.add(message.id);
+          return;
+        }
         if (message.type === 'load') {
-          reply({ id: message.id, ok: true, data: { cached: false } }, this.delayed ? 80 : 0);
+          this.loadRequestId = message.id;
+          this.loadMessages.push(message);
+          const data = this.backendUnavailable
+            ? { cached: false, load_ms: 1, requested: message.backendMode, selected: 'wasm', fallback_reason: 'WebGPU is not available in this worker', smoke_ms: 2 }
+            : this.backendSetupFailure
+              ? { cached: false, load_ms: 1, requested: message.backendMode, selected: 'wasm', fallback_reason: 'WebGPU setup failed: synthetic adapter failure', smoke_ms: 2 }
+              : { cached: false, load_ms: 1, requested: message.backendMode, selected: 'wasm', smoke_ms: 1 };
+          reply({ id: message.id, ok: true, data }, this.delayed ? 80 : 0);
         } else if (message.type === 'index') {
-          reply({ id: message.id, ok: true, data: { chunks: 1, messages: 1, index_ms: 1 } });
+          this.indexRequestId = message.id;
+          const payload = { chunks: 1, messages: 1, index_ms: 1, timings: { embedding_ms: 1 }, counts: { embedding_batches: 1 } };
+          reply({ id: message.id, ok: true, data: payload }, this.delayed ? 80 : 0);
         } else if (message.type === 'query') {
           reply({ id: message.id, ok: true, data: { results: [], match_count: 0 } });
         } else if (message.type === 'clear') {
@@ -64,7 +83,7 @@ async function makePage(browser, { delayed = false } = {}) {
         super(url, options);
       }
     };
-  }, { delayed });
+  }, { delayed, backendSetupFailure, backendUnavailable });
   return page;
 }
 
@@ -77,6 +96,37 @@ async function importOne(page) {
   await page.locator('#import-archive').click();
   await page.locator('#import-status').filter({ hasText: 'Imported' }).waitFor();
 }
+
+test('WebGPU absence reports the CPU fallback without hanging or retrying model setup', {
+  skip: !browserAvailable,
+}, async () => {
+  const server = await startServer();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await makePage(browser, { backendUnavailable: true });
+    await page.goto(`http://127.0.0.1:${server.address().port}/#/search`, { waitUntil: 'networkidle' });
+    await importOne(page);
+    await page.locator('#meaning-backend').selectOption('webgpu');
+    await page.locator('#enable-meaning').click();
+    await page.locator('#meaning-status').filter({ hasText: 'Meaning index ready' }).waitFor();
+    assert.match(await page.locator('#meaning-backend-status').textContent(), /fallback/u);
+    assert.equal(await page.evaluate(() => window.__semanticMock.loadMessages.length), 1);
+    assert.equal(await page.locator('#search-mode option[value="meaning"]').evaluate((option) => option.disabled), false);
+
+    const setupFailurePage = await makePage(browser, { backendSetupFailure: true });
+    await setupFailurePage.goto(`http://127.0.0.1:${server.address().port}/#/search`, { waitUntil: 'networkidle' });
+    await importOne(setupFailurePage);
+    await setupFailurePage.locator('#meaning-backend').selectOption('webgpu');
+    await setupFailurePage.locator('#enable-meaning').click();
+    await setupFailurePage.locator('#meaning-status').filter({ hasText: 'Meaning index ready' }).waitFor();
+    assert.match(await setupFailurePage.locator('#meaning-backend-status').textContent(), /fallback/u);
+    assert.equal(await setupFailurePage.evaluate(() => window.__semanticMock.loadMessages.length), 1);
+    await setupFailurePage.close();
+  } finally {
+    await browser.close();
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
 
 test('meaning UI requires consent, supports mode/clear, and ignores a stale canceled setup', {
   skip: !browserAvailable,
@@ -98,6 +148,7 @@ test('meaning UI requires consent, supports mode/clear, and ignores a stale canc
     await page.locator('#enable-meaning').click();
     await page.waitForTimeout(5);
     await page.locator('#cancel-meaning').click();
+    assert.equal(await page.evaluate(() => window.__semanticMock.cancelled.has(window.__semanticMock.loadRequestId)), true);
     await page.locator('#meaning-status').filter({ hasText: 'canceled' }).waitFor();
     await page.waitForTimeout(140);
     assert.equal(await page.locator('#search-mode').inputValue(), 'keywords');

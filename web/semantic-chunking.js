@@ -76,8 +76,13 @@ export function prepareModelChunks(rawChunks, countTokens, maxTokens) {
       if (active) prepared.push(active);
       active = null;
     };
-    for (const message of rawChunk.messages || []) {
-      const rendered = `${message.username || 'Unknown sender'}: ${message.message || ''}`;
+    const parts = rawChunk.parts || (rawChunk.messages || []).map((message) => ({
+      message,
+      text: String(message.message || ''),
+    }));
+    for (const part of parts) {
+      const message = part.message;
+      const rendered = `${message.username || 'Unknown sender'}: ${part.text || ''}`;
       // Keep the inter-message newline in the source stream even when it is
       // the reason a new model chunk has to start.
       const source = hasMessage ? `\n${rendered}` : rendered;

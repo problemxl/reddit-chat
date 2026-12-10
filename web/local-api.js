@@ -3,6 +3,7 @@ let semanticWorker;
 let nextRequestId = 1;
 const pending = new Map();
 const semanticPending = new Map();
+const activeSemanticRequests = new Set();
 
 function handleMessage(message, requests, onWorkerError) {
   if (message.type === 'ready') {
@@ -50,9 +51,10 @@ function getSemanticWorker() {
   return semanticWorker;
 }
 
-function requestWith(workerGetter, requests, type, payload = {}, transfer = [], onProgress = null) {
+function requestWith(workerGetter, requests, type, payload = {}, transfer = [], onProgress = null, onRequestId = null) {
   return new Promise((resolve, reject) => {
     const id = nextRequestId++;
+    onRequestId?.(id);
     requests.set(id, { resolve, reject, onProgress });
     try {
       workerGetter().postMessage({ id, type, ...payload }, transfer);
@@ -68,7 +70,20 @@ function request(type, payload = {}, transfer = [], onProgress = null) {
 }
 
 function semanticRequest(type, payload = {}, onProgress = null) {
-  return requestWith(getSemanticWorker, semanticPending, type, payload, [], onProgress);
+  let requestId = 0;
+  const request = requestWith(
+    getSemanticWorker,
+    semanticPending,
+    type,
+    payload,
+    [],
+    onProgress,
+    (id) => {
+      requestId = id;
+      activeSemanticRequests.add(id);
+    },
+  );
+  return request.finally(() => activeSemanticRequests.delete(requestId));
 }
 
 export function localApi(path, params = {}) {
@@ -106,12 +121,12 @@ export function semanticSnapshot() {
   return request('semanticSnapshot');
 }
 
-export function semanticLoad(onProgress = null) {
-  return semanticRequest('load', {}, onProgress);
+export function semanticLoad(onProgress = null, backendMode = 'auto') {
+  return semanticRequest('load', { backendMode }, onProgress);
 }
 
-export function semanticIndex(messages, onProgress = null) {
-  return semanticRequest('index', { messages }, onProgress);
+export function semanticIndex(messages, onProgress = null, options = {}) {
+  return semanticRequest('index', { messages, options }, onProgress);
 }
 
 export function semanticQuery(query, filters, options = {}, onProgress = null) {
@@ -119,6 +134,7 @@ export function semanticQuery(query, filters, options = {}, onProgress = null) {
 }
 
 export function cancelSemantic(requestId = 0) {
-  // Clearing the semantic worker's generation is the reliable v1 cancellation.
-  semanticWorker?.postMessage({ id: requestId, type: 'cancel' });
+  if (!semanticWorker) return;
+  const ids = requestId ? [requestId] : [...activeSemanticRequests];
+  for (const id of ids) semanticWorker.postMessage({ id, type: 'cancel' });
 }

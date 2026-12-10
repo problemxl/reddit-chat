@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { zipSync } from 'fflate';
 import {
@@ -86,6 +86,10 @@ test('static entry points allow only the intended image host in CSP', async () =
   const staticHtml = await readFile(join(process.cwd(), 'web/static.html'), 'utf8');
   assert.match(staticHtml, /connect-src 'self' https:\/\/huggingface\.co https:\/\/us\.aws\.cdn\.hf\.co/);
   assert.match(staticHtml, /worker-src 'self'/);
+  assert.match(staticHtml, /script-src 'self'/);
+  for (const file of ['dist/transformers/ort-wasm-simd-threaded.jsep.mjs', 'dist/transformers/ort-wasm-simd-threaded.jsep.wasm']) {
+    assert.ok((await stat(join(process.cwd(), file))).size > 0, `${file} must be present for the local ONNX runtime`);
+  }
 });
 
 // Keep this assertion close to the parser tests so changing a limit remains an

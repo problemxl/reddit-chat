@@ -9,6 +9,8 @@ import {
   reciprocalRankFusion,
 } from '../web/semantic-search.js';
 import { prepareModelChunks, splitTokenSafe } from '../web/semantic-chunking.js';
+import { buildLengthBatches, deduplicateTextEntries, extractNormalizedRows } from '../web/semantic-batching.js';
+import { adapterDetails, normalizeBackendMode, probeWebGPU } from '../web/semantic-backend.js';
 
 const message = (id, conversation_id, message, created_ts, username = 'synthetic-account') => ({
   message_id: id, conversation_id, message, created_ts, username,
@@ -32,6 +34,16 @@ test('preserves long message text across bounded chunks', () => {
   assert.equal(chunks.map((chunk) => chunk.messages[0].message).join('').length >= body.length, true);
 });
 
+test('preserves fragment text instead of re-expanding long messages during model preparation', () => {
+  const body = 'synthetic-fragment '.repeat(240);
+  const rawChunks = chunkMessages([message('long', 1, body, 100)], { maxChars: 120 });
+  const prepared = prepareModelChunks(rawChunks, (text) => [...String(text)].length, 256);
+
+  assert.equal(prepared.map((chunk) => chunk.text).join(''), rawChunks.map((chunk) => chunk.text).join(''));
+  assert.equal(prepared.flatMap((chunk) => chunk.message_ids).every((id) => id === 'long'), true);
+  assert.ok(prepared.length < rawChunks.length * 4, 'preparation must not repeat every long message for every fragment');
+});
+
 test('splits many words at token boundaries without dropping whitespace', () => {
   const source = '  alpha   beta\ngamma  delta epsilon   ';
   const countTokens = (text) => (text.match(/\S+/gu) || []).length;
@@ -53,6 +65,39 @@ test('splits one huge token using the injected tokenizer budget', () => {
   assert.equal(parts.every((part) => countTokens(part) <= 17), true);
 });
 
+test('extracts and normalizes every row of a batched embedding tensor', () => {
+  const rows = extractNormalizedRows({
+    dims: [2, 2],
+    data: new Float32Array([3, 4, 0, 5]),
+  }, 2, 2);
+  assert.equal(rows.length, 2);
+  assert.ok(Math.abs(rows[0][0] - 0.6) < 0.00001);
+  assert.ok(Math.abs(rows[0][1] - 0.8) < 0.00001);
+  assert.deepEqual([...rows[1]], [0, 1]);
+  assert.throws(() => extractNormalizedRows({ dims: [2, 2], data: [1, 2, 3] }, 2, 2), /incomplete/u);
+});
+
+test('deduplicates exact passage text without merging different message fragments', () => {
+  const result = deduplicateTextEntries([
+    { text: 'same', message_ids: ['one'] },
+    { text: 'same', message_ids: ['two'] },
+    { text: 'different', message_ids: ['one'] },
+  ]);
+  assert.deepEqual(result.entries.map((entry) => [entry.text, entry.occurrences, entry.chunkIndexes]), [
+    ['same', 2, [0, 1]],
+    ['different', 1, [2]],
+  ]);
+  assert.equal(result.byText.get('same').index, 0);
+});
+
+test('builds stable dynamic-padding batches without changing input identities', () => {
+  const entries = [0, 1, 2, 3, 4].map((index) => ({ index, tokenCount: [40, 10, 20, 40, 10][index] }));
+  const batches = buildLengthBatches(entries, { maxBatchSize: 3, maxBatchTokens: 80 });
+  assert.deepEqual(batches.flat().map((entry) => entry.index), [1, 4, 2, 0, 3]);
+  assert.equal(batches.every((batch) => batch.length <= 3), true);
+  assert.equal(batches.every((batch) => Math.max(...batch.map((entry) => entry.tokenCount)) * batch.length <= 80), true);
+});
+
 test('model chunks budget usernames, message text, and separators together', () => {
   const countTokens = (text) => [...String(text)].filter((character) => character !== ' ').length;
   const rawChunks = [{
@@ -71,6 +116,19 @@ test('model chunks budget usernames, message text, and separators together', () 
   assert.equal(prepared.flatMap((chunk) => chunk.messages).some((item) => item.message_id === 'two'), true);
   assert.equal(prepared.map((chunk) => chunk.text).join(''), 'very-long-user: alpha beta\nbob: gamma');
   assert.equal(prepared.every((chunk) => !chunk.text.includes('\\n')), true);
+});
+
+test('probes WebGPU absence without throwing and does not claim hardware speed', async () => {
+  assert.deepEqual(await probeWebGPU({ navigator: {} }), {
+    available: false,
+    reason: 'WebGPU is not available in this worker',
+  });
+  assert.equal(normalizeBackendMode('webgpu-fp16'), 'webgpu-fp16');
+  assert.equal(normalizeBackendMode('unknown'), 'auto');
+  const adapter = { isFallbackAdapter: true, info: { description: 'SwiftShader' }, features: new Set(['shader-f16']) };
+  const details = adapterDetails(adapter);
+  assert.equal(details.isFallback, true);
+  assert.match(details.hardwareClaim, /speed not claimed/u);
 });
 
 test('normalizes vectors and safely handles zero vectors', () => {
