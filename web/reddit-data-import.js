@@ -234,7 +234,7 @@ function headerName(value) {
 const SCHEMAS = Object.freeze({
   posts: Object.freeze({
     type: 'post',
-    required: ['id'],
+    required: ['id', 'permalink', 'date', 'subreddit', 'title', 'url', 'body'],
     fields: Object.freeze({
       id: ['id'],
       permalink: ['permalink'],
@@ -248,7 +248,7 @@ const SCHEMAS = Object.freeze({
   }),
   comments: Object.freeze({
     type: 'comment',
-    required: ['id'],
+    required: ['id', 'permalink', 'date', 'subreddit', 'body'],
     fields: Object.freeze({
       id: ['id'],
       permalink: ['permalink'],
@@ -262,7 +262,7 @@ const SCHEMAS = Object.freeze({
   // export versions and can contain unrelated or reconstructed content.
   saved_posts: Object.freeze({
     type: 'post',
-    required: ['id'],
+    required: ['id', 'permalink'],
     fields: Object.freeze({
       id: ['id'],
       permalink: ['permalink'],
@@ -270,7 +270,7 @@ const SCHEMAS = Object.freeze({
   }),
   saved_comments: Object.freeze({
     type: 'comment',
-    required: ['id'],
+    required: ['id', 'permalink'],
     fields: Object.freeze({
       id: ['id'],
       permalink: ['permalink'],
@@ -278,7 +278,7 @@ const SCHEMAS = Object.freeze({
   }),
   messages_archive: Object.freeze({
     type: 'message',
-    required: ['id'],
+    required: ['id', 'permalink', 'thread_id', 'date', 'sender', 'recipient', 'subject', 'body'],
     fields: Object.freeze({
       id: ['id'],
       permalink: ['permalink'],
@@ -504,7 +504,7 @@ function decodeZipName(bytes, offset, length, flags) {
  * it cannot expose the encryption flag and its filter is too late for a
  * container-wide bomb/traversal policy.
  */
-function preflightZip(bytes, filename, limits) {
+function preflightZip(bytes, filename, limits, budget) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const end = findEndOfCentralDirectory(bytes, view);
   let count = u16(view, end + 10);
@@ -530,13 +530,15 @@ function preflightZip(bytes, filename, limits) {
     }
   }
 
-  if (count > limits.maxMembers) throw new RedditDataImportError(`${filename}: ZIP member limit exceeded`);
+  if (budget.members + count > limits.maxMembers) throw new RedditDataImportError(`${filename}: ZIP member limit exceeded`);
+  budget.members += count;
   if (!Number.isSafeInteger(centralOffset) || !Number.isSafeInteger(centralSize)
     || centralOffset < 0 || centralSize < 0 || centralOffset + centralSize > bytes.byteLength) {
     throw new RedditDataImportError(`${filename}: invalid ZIP central directory`);
   }
 
   const members = [];
+  const seenNames = new Set();
   let offset = centralOffset;
   let declaredBytes = 0;
   for (let index = 0; index < count; index += 1) {
@@ -555,6 +557,8 @@ function preflightZip(bytes, filename, limits) {
     }
 
     const name = decodeZipName(bytes, offset + 46, nameLength, flags);
+    if (seenNames.has(name)) throw new RedditDataImportError(`${filename}: duplicate ZIP member ${name}`);
+    seenNames.add(name);
     if (!isSafeArchivePath(name)) throw new RedditDataImportError(`${filename}: unsafe ZIP path ${name}`);
     if (flags & 0x41) throw new RedditDataImportError(`${filename}: encrypted ZIP archives are not supported`);
 
@@ -571,7 +575,7 @@ function preflightZip(bytes, filename, limits) {
       throw new RedditDataImportError(`${filename}: ZIP member exceeds the size limit`);
     }
     declaredBytes += fields.originalSize;
-    if (declaredBytes > limits.maxDecompressedBytes) {
+    if (budget.declaredBytes + declaredBytes > limits.maxDecompressedBytes) {
       throw new RedditDataImportError(`${filename}: ZIP decompressed size limit exceeded`);
     }
 
@@ -593,11 +597,12 @@ function preflightZip(bytes, filename, limits) {
     offset = recordEnd;
   }
   if (offset > centralOffset + centralSize) throw new RedditDataImportError(`${filename}: invalid ZIP central directory`);
+  budget.declaredBytes += declaredBytes;
   return members;
 }
 
-function unzipRedditArchive(bytes, filename, limits) {
-  const members = preflightZip(bytes, filename, limits);
+function unzipRedditArchive(bytes, filename, limits, budget) {
+  const members = preflightZip(bytes, filename, limits, budget);
   let entries;
   try {
     entries = unzipSync(bytes, {
@@ -621,7 +626,8 @@ function accountNameFromCsv(text, filename, limits) {
       maxRows: Math.min(limits.maxRows, 10_000),
       maxFieldBytes: limits.maxFieldBytes,
     });
-  } catch {
+  } catch (error) {
+    if (/field exceeds|row limit/iu.test(error.message)) throw error;
     return null;
   }
   for (const row of rows) {
@@ -661,7 +667,13 @@ export function parseRedditDataFiles(files, options = {}) {
   const records = [];
   const counts = Object.fromEntries(CATEGORIES.map((category) => [category, 0]));
   const ignoredFiles = [];
+  const budget = { members: 0, declaredBytes: 0, actualBytes: 0 };
   let accountName = null;
+  const addStandaloneBytes = (bytes, filename) => {
+    if (bytes.byteLength > limits.maxMemberBytes) throw new RedditDataImportError(`${filename}: file exceeds the size limit`);
+    budget.actualBytes += bytes.byteLength;
+    if (budget.actualBytes > limits.maxDecompressedBytes) throw new RedditDataImportError('CSV decompressed size limit exceeded');
+  };
 
   const addCsv = (category, bytes, filename) => {
     const remainingRows = limits.maxRows - records.length;
@@ -684,12 +696,19 @@ export function parseRedditDataFiles(files, options = {}) {
     const bytes = fileBytes(file);
     const filename = String(file?.name || 'selected file');
     if (isZipFilename(filename)) {
-      const archive = unzipRedditArchive(bytes, filename, limits);
+      const archive = unzipRedditArchive(bytes, filename, limits, budget);
       for (const member of archive.members) {
         if (member.isDirectory) continue;
         if (!member.category && !member.statistics) ignoredFiles.push(member.name);
         const memberBytes = archive.entries[member.name];
         if (!(memberBytes instanceof Uint8Array)) continue;
+        if (memberBytes.byteLength > limits.maxMemberBytes) {
+          throw new RedditDataImportError(`${filename}: ZIP member exceeds the size limit`);
+        }
+        budget.actualBytes += memberBytes.byteLength;
+        if (budget.actualBytes > limits.maxDecompressedBytes) {
+          throw new RedditDataImportError(`${filename}: ZIP decompressed size limit exceeded`);
+        }
         if (member.statistics) {
           accountName ||= accountNameFromCsv(decodeUtf8(memberBytes, member.name), member.name, limits);
         } else if (member.category) {
@@ -697,10 +716,17 @@ export function parseRedditDataFiles(files, options = {}) {
         }
       }
     } else if (isCsvFilename(filename)) {
+      const shortName = basename(filename);
       const category = classifyRedditFilename(filename);
+      if (!isSafeArchivePath(filename)
+        && (FILENAME_PATTERN.test(shortName) || shortName.toLowerCase() === STATISTICS_FILENAME)) {
+        throw new RedditDataImportError(`${filename}: unsafe file path`);
+      }
       if (category) {
+        addStandaloneBytes(bytes, filename);
         addCsv(category, bytes, filename);
       } else if (isStatisticsPath(filename)) {
+        addStandaloneBytes(bytes, filename);
         accountName ||= accountNameFromCsv(decodeUtf8(bytes, filename), filename, limits);
       } else {
         ignoredFiles.push(filename);

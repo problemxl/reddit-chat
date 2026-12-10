@@ -1,4 +1,5 @@
 import {
+  cancelRedditData,
   clearRedditData,
   importRedditData,
   queryRedditData,
@@ -34,6 +35,7 @@ const state = {
   generation: 0,
   queryToken: 0,
   busy: false,
+  cancelRequested: false,
 };
 
 const elements = {};
@@ -98,7 +100,22 @@ function closePanel() {
 
 function renderTabs() {
   elements.tabs.replaceChildren();
-  for (const category of ['all', ...REDDIT_CATEGORIES]) {
+  const allButton = document.createElement('button');
+  allButton.type = 'button';
+  allButton.className = `reddit-data-tab${state.category === 'all' ? ' selected' : ''}`;
+  allButton.setAttribute('aria-pressed', String(state.category === 'all'));
+  allButton.append(
+    textElement('span', CATEGORY_LABELS.all),
+    textElement('span', formatNumber(state.counts.all || 0), 'reddit-data-tab-count'),
+  );
+  allButton.addEventListener('click', () => {
+    state.category = 'all';
+    state.offset = 0;
+    renderTabs();
+    runQuery();
+  });
+  elements.tabs.appendChild(allButton);
+  for (const category of REDDIT_CATEGORIES) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `reddit-data-tab${state.category === category ? ' selected' : ''}`;
@@ -188,10 +205,17 @@ function recordCard(record) {
   return card;
 }
 
-function renderRecords(reset = true) {
-  if (reset) elements.list.replaceChildren();
+function renderRecords() {
+  elements.list.replaceChildren();
   const fragment = document.createDocumentFragment();
   for (const record of state.visible) fragment.appendChild(recordCard(record));
+  elements.list.appendChild(fragment);
+  renderSummary();
+}
+
+function appendRecords() {
+  const fragment = document.createDocumentFragment();
+  for (const record of state.visible.slice(-PAGE_SIZE)) fragment.appendChild(recordCard(record));
   elements.list.appendChild(fragment);
   renderSummary();
 }
@@ -228,7 +252,8 @@ async function runQuery({ append = false } = {}) {
     state.visible = append ? state.visible.concat(incoming) : incoming;
     state.offset = state.visible.length;
     state.total = Number(data?.total) || 0;
-    renderRecords(!append);
+    if (append) appendRecords();
+    else renderRecords();
     setStatus('');
   } catch (error) {
     if (token !== state.queryToken) return;
@@ -258,8 +283,10 @@ function readControls() {
 }
 
 async function refreshStats() {
+  const generation = state.generation;
   try {
     const stats = await redditDataStats();
+    if (generation !== state.generation) return;
     state.counts = { all: Number(stats?.total) || 0, ...(stats?.counts || {}) };
     renderTabs();
     if (!state.counts.all && !state.busy) setStatus('No supported Reddit CSV files are indexed yet.');
@@ -276,9 +303,11 @@ function describeFiles() {
 async function importSelected() {
   if (!state.files.length || state.busy) return;
   state.busy = true;
-  state.generation += 1;
+  state.cancelRequested = false;
+  const generation = ++state.generation;
   elements.importButton.disabled = true;
   elements.clearButton.disabled = true;
+  elements.cancelButton.hidden = false;
   elements.progress.hidden = false;
   elements.progress.value = 10;
   setStatus('Reading and validating Reddit data locally…');
@@ -288,9 +317,11 @@ async function importSelected() {
       bytes: new Uint8Array(await file.arrayBuffer()),
     })));
     const imported = await importRedditData(files, {}, (stage, value, detail) => {
+      if (generation !== state.generation) return;
       elements.progress.value = Math.max(elements.progress.value, Math.min(95, Number(value) || 0));
       setStatus(detail || (stage === 'parse' ? 'Parsing Reddit CSV files locally…' : 'Building the Reddit data index locally…'));
     });
+    if (generation !== state.generation) return;
     state.files = [];
     elements.input.value = '';
     elements.selection.textContent = describeFiles();
@@ -298,26 +329,48 @@ async function importSelected() {
     state.offset = 0;
     renderTabs();
     elements.progress.value = 100;
-    setStatus(state.counts.all
+    const importMessage = state.counts.all
       ? `Indexed ${formatNumber(state.counts.all)} Reddit records in memory. Unsupported files were ignored.`
-      : 'No supported Reddit CSV files were found. Chat archive data was not changed.');
+      : 'No supported Reddit CSV files were found. Chat archive data was not changed.';
+    setStatus(importMessage);
     await runQuery();
+    setStatus(importMessage);
   } catch (error) {
-    setStatus(`Reddit data import failed: ${error.message}. The previous Reddit data archive remains available.`);
-    elements.progress.value = 0;
+    if (generation === state.generation && !state.cancelRequested) {
+      setStatus(`Reddit data import failed: ${error.message}. The previous Reddit data archive remains available.`);
+      elements.progress.value = 0;
+    }
   } finally {
+    if (generation !== state.generation) return;
     state.busy = false;
+    elements.cancelButton.hidden = true;
     elements.importButton.disabled = !state.files.length;
     elements.clearButton.disabled = false;
-    window.setTimeout(() => { elements.progress.hidden = true; }, 900);
+    window.setTimeout(() => { if (generation === state.generation) elements.progress.hidden = true; }, 900);
   }
+}
+
+function cancelImport() {
+  if (!state.busy) return;
+  state.cancelRequested = true;
+  state.generation += 1;
+  state.queryToken += 1;
+  cancelRedditData();
+  state.busy = false;
+  elements.cancelButton.hidden = true;
+  elements.importButton.disabled = !state.files.length;
+  elements.clearButton.disabled = false;
+  elements.progress.hidden = true;
+  setStatus('Reddit data import canceled. The previous Reddit data archive remains available.');
 }
 
 async function clearData() {
   if (state.busy) return;
   state.busy = true;
+  state.cancelRequested = false;
   state.generation += 1;
   state.queryToken += 1;
+  elements.cancelButton.hidden = true;
   elements.clearButton.disabled = true;
   elements.importButton.disabled = true;
   try {
@@ -348,6 +401,7 @@ function bind() {
     setStatus('');
   });
   elements.importButton.addEventListener('click', importSelected);
+  elements.cancelButton.addEventListener('click', cancelImport);
   elements.clearButton.addEventListener('click', clearData);
   elements.openButton.addEventListener('click', () => {
     setPanelVisibility(true);
@@ -369,14 +423,15 @@ function bind() {
     readControls();
     runQuery();
   });
-  window.addEventListener('reddit-data-open', () => {
-    // Opening another utility owns the shared view area.
-    if (state.open) closePanel();
-  });
   window.addEventListener('local-data-changed', () => {
     // Chat replacement is intentionally independent; no explorer data is
-    // cleared or indexed as a side effect of chat import/clear.
-    if (state.open) refreshStats();
+    // cleared or indexed as a side effect of chat import/clear. Close only to
+    // let the chat controller restore its own view; the separate model stays.
+    if (state.open) closePanel();
+    refreshStats();
+  });
+  window.addEventListener('link-library-open', () => {
+    if (state.open) closePanel();
   });
   window.addEventListener('hashchange', () => {
     if (window.location.hash.startsWith('#/reddit-data')) {
@@ -390,7 +445,7 @@ export function initRedditDataExplorer() {
   elements.panel = byId('reddit-data-panel');
   if (!elements.openButton || !elements.panel) return;
   for (const id of [
-    'close-reddit-data', 'reddit-data-input', 'reddit-data-import', 'clear-reddit-data',
+    'close-reddit-data', 'reddit-data-input', 'reddit-data-import', 'cancel-reddit-data', 'clear-reddit-data',
     'reddit-data-selection', 'reddit-data-progress', 'reddit-data-status', 'reddit-data-tabs',
     'reddit-data-search', 'reddit-data-subreddit', 'reddit-data-sender', 'reddit-data-recipient',
     'reddit-data-from', 'reddit-data-to', 'reddit-data-sort', 'reset-reddit-data-filters',
@@ -400,6 +455,7 @@ export function initRedditDataExplorer() {
   elements.closeButton = elements['close-reddit-data'];
   elements.input = elements['reddit-data-input'];
   elements.importButton = elements['reddit-data-import'];
+  elements.cancelButton = elements['cancel-reddit-data'];
   elements.clearButton = elements['clear-reddit-data'];
   elements.selection = elements['reddit-data-selection'];
   elements.progress = elements['reddit-data-progress'];
@@ -424,6 +480,7 @@ export function initRedditDataExplorer() {
   elements.linkPanel = byId('link-library-panel');
   elements.panel.hidden = true;
   elements.progress.hidden = true;
+  elements.cancelButton.hidden = true;
   elements.selection.textContent = describeFiles();
   renderTabs();
   renderRecords();

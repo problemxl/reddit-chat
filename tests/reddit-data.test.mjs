@@ -144,6 +144,22 @@ test('handles invalid dates, duplicate IDs by category, filters, search, sort, a
   assert.equal(queryRedditRecords(model.records, { query: 'cross', page: 1, limit: 1 }).items[0].category, 'posts');
 });
 
+test('queries a 10k-record archive with bounded pagination without rendering the full page', () => {
+  const records = Array.from({ length: 10_000 }, (_, index) => ({
+    category: index % 2 ? 'comments' : 'posts',
+    id: `record-${index}`,
+    date: `2025-01-${String((index % 28) + 1).padStart(2, '0')}`,
+    subreddit: 'synthetic',
+    title: `synthetic title ${index}`,
+    body: 'synthetic searchable body',
+    permalink: `https://example.invalid/${index}`,
+  }));
+  const page = queryRedditRecords(records, { query: 'searchable', limit: 50, offset: 9_950 });
+  assert.equal(page.items.length, 50);
+  assert.equal(page.total, 10_000);
+  assert.equal(page.hasMore, false);
+});
+
 test('safe URLs are exact HTTP(S) without credentials or executable schemes', () => {
   assert.equal(safeRedditUrl('https://example.invalid/a?q=1#x'), 'https://example.invalid/a?q=1#x');
   assert.equal(safeRedditUrl('http://user:pass@example.invalid/a'), null);

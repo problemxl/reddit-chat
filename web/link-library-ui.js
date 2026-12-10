@@ -294,6 +294,7 @@ function invalidate() {
 
 function open() {
   setPanelVisibility(true);
+  window.dispatchEvent(new Event('link-library-open'));
   if (!state.index) loadIndex();
 }
 

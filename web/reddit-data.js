@@ -110,12 +110,12 @@ function identifierOf(record) {
 
 function rawDateOf(record) {
   const value = firstValue(record, [
+    'date',
+    'createdAt',
+    'created_at',
     'timestamp',
     'created_utc',
     'created_ts',
-    'createdAt',
-    'created_at',
-    'date',
     'created',
     'time',
   ]);
