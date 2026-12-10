@@ -294,7 +294,8 @@ export function recordKey(record) {
   if (!record || typeof record !== 'object') return null;
   const id = identifierOf(record);
   if (!id) return null;
-  return `${semanticType(record.category, record)}:${id}`;
+  const category = normalizeCategory(record.category) || 'records';
+  return `${category}:${semanticType(category, record)}:${id}`;
 }
 
 /**
